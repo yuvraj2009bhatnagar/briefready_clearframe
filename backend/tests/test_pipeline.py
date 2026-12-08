@@ -81,3 +81,30 @@ def test_local_analysis_does_not_invent_quotes():
     for item in [*brief.confirmed, *brief.unclear]:
         assert quote_is_verified(item.quote, text)
     assert all(not item.quote for item in brief.missing)
+
+
+def test_invalid_dates_and_times_are_flagged_in_unclear():
+    from backend.app.verification import find_invalid_dates_and_times
+
+    assert find_invalid_dates_and_times("Launch by February 30, 2026 at 25:00.") == [
+        "February 30, 2026",
+        "25:00",
+    ]
+    assert find_invalid_dates_and_times("Meet on 2026-02-29 at 13:00 PM or 31/04/2026.") == [
+        "2026-02-29",
+        "31/04/2026",
+        "13:00 PM",
+    ]
+    assert find_invalid_dates_and_times("Launch by March 15, 2026 at 10:30 AM or 2024-02-29 18:45.") == []
+
+    source = "Build a bakery website and launch by February 30, 2026 at 25:00."
+    brief = make_brief(
+        confirmed=[
+            BriefItem(id="c1", text="Bakery website", quote="Build a bakery website"),
+            BriefItem(id="c2", text="Launch on February 30, 2026 at 25:00", quote="February 30, 2026 at 25:00"),
+        ]
+    )
+    cleaned = clean_brief(brief, source)
+    assert [item.text for item in cleaned.confirmed] == ["Bakery website"]
+    assert any("Invalid date or time" in item.text for item in cleaned.unclear)
+    assert any("valid" in q.text.lower() or "date" in q.text.lower() for q in cleaned.questions)

@@ -19,6 +19,7 @@ REASONING (work through these silently; never print them)
 - For each claim, find the exact words in the request. If you cannot find them verbatim, it cannot be confirmed or unclear.
 - Compare against what a typical project of this type needs, and list only real gaps as missing.
 - When unsure between confirmed and unclear, choose unclear.
+- Validate any date or time mentioned in the request (for example February 30, April 31, non-leap Feb 29, 25:00, or 13:00 PM). Never put an invalid date or time in "confirmed"; put it in "unclear" flagged as an invalid date/time and add a question asking for a valid one.
 - Check that every deliverable traces to a confirmed item and every question traces to an unclear or missing item.
 
 OUTPUT

@@ -1,9 +1,95 @@
 from __future__ import annotations
 
+import datetime
 import re
 from typing import Iterable
 
 from .models import Brief, BriefItem, Deliverable, Question
+
+_MONTH_MAP = {
+    "january": 1, "jan": 1,
+    "february": 2, "feb": 2,
+    "march": 3, "mar": 3,
+    "april": 4, "apr": 4,
+    "may": 5,
+    "june": 6, "jun": 6,
+    "july": 7, "jul": 7,
+    "august": 8, "aug": 8,
+    "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10,
+    "november": 11, "nov": 11,
+    "december": 12, "dec": 12,
+}
+_MONTH_NAMES = "|".join(_MONTH_MAP.keys())
+_MONTH_DAY_RE = re.compile(
+    rf"\b(?P<month>{_MONTH_NAMES})\.?\s+(?P<day>\d{{1,2}})(?:st|nd|rd|th)?(?:\s*,?\s*(?P<year>\d{{4}}))?\b",
+    re.I,
+)
+_DAY_MONTH_RE = re.compile(
+    rf"\b(?P<day>\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?(?P<month>{_MONTH_NAMES})\.?(?:\s*,?\s*(?P<year>\d{{4}}))?\b",
+    re.I,
+)
+_ISO_DATE_RE = re.compile(r"\b(?P<year>\d{4})[/-](?P<month>\d{1,2})[/-](?P<day>\d{1,2})\b")
+_SLASH_DATE_RE = re.compile(r"\b(?P<a>\d{1,2})[/-](?P<b>\d{1,2})[/-](?P<year>\d{4})\b")
+_TIME_RE = re.compile(
+    r"\b(?P<hour>\d{1,2}):(?P<minute>\d{2})(?::(?P<second>\d{2}))?\s*(?P<ampm>a\.?m\.?|p\.?m\.?)?\b",
+    re.I,
+)
+
+
+def _is_valid_date(year: int, month: int, day: int) -> bool:
+    try:
+        datetime.date(year, month, day)
+        return True
+    except ValueError:
+        return False
+
+
+def find_invalid_dates_and_times(text: str) -> list[str]:
+    """Return verbatim substrings from text that represent invalid dates or times."""
+    if not text:
+        return []
+    invalid: list[str] = []
+    seen: set[str] = set()
+
+    def record(raw: str) -> None:
+        key = normalise(raw)
+        if key and key not in seen:
+            seen.add(key)
+            invalid.append(raw.strip())
+
+    for pattern in (_MONTH_DAY_RE, _DAY_MONTH_RE):
+        for match in pattern.finditer(text):
+            month = _MONTH_MAP[match.group("month").lower()]
+            day = int(match.group("day"))
+            year_str = match.group("year")
+            year = int(year_str) if year_str else 2024
+            if not _is_valid_date(year, month, day):
+                record(match.group(0))
+
+    for match in _ISO_DATE_RE.finditer(text):
+        year, month, day = int(match.group("year")), int(match.group("month")), int(match.group("day"))
+        if not _is_valid_date(year, month, day):
+            record(match.group(0))
+
+    for match in _SLASH_DATE_RE.finditer(text):
+        a, b, year = int(match.group("a")), int(match.group("b")), int(match.group("year"))
+        if not (_is_valid_date(year, a, b) or _is_valid_date(year, b, a)):
+            record(match.group(0))
+
+    for match in _TIME_RE.finditer(text):
+        hour = int(match.group("hour"))
+        minute = int(match.group("minute"))
+        second = int(match.group("second")) if match.group("second") else 0
+        ampm = match.group("ampm")
+        if ampm:
+            if not (1 <= hour <= 12 and 0 <= minute <= 59 and 0 <= second <= 59):
+                record(match.group(0))
+        else:
+            if not (0 <= hour <= 23 and 0 <= minute <= 59 and 0 <= second <= 59):
+                record(match.group(0))
+
+    return invalid
 
 
 def normalise(value: str) -> str:
@@ -64,7 +150,17 @@ def clean_brief(brief: Brief, source: str) -> Brief:
 
     for item in brief.confirmed:
         if quote_is_verified(item.quote, source):
-            confirmed_candidates.append(item)
+            bad = find_invalid_dates_and_times(item.quote) or find_invalid_dates_and_times(item.text)
+            if bad:
+                unclear_candidates.append(
+                    BriefItem(
+                        id=item.id,
+                        text=f"Invalid date or time ({bad[0]}) — needs a valid date/time",
+                        quote=item.quote,
+                    )
+                )
+            else:
+                confirmed_candidates.append(item)
         else:
             missing_candidates.append(BriefItem(id=item.id, text=item.text, quote=""))
 
@@ -73,6 +169,20 @@ def clean_brief(brief: Brief, source: str) -> Brief:
             unclear_candidates.append(item)
         else:
             missing_candidates.append(BriefItem(id=item.id, text=item.text, quote=""))
+
+    for bad_token in find_invalid_dates_and_times(source):
+        already_flagged = any(
+            normalise(bad_token) in normalise(item.quote)
+            for item in unclear_candidates
+        )
+        if not already_flagged:
+            unclear_candidates.append(
+                BriefItem(
+                    id=f"u_dt_{len(unclear_candidates) + 1}",
+                    text=f"Invalid date or time ({bad_token}) — needs a valid date/time",
+                    quote=bad_token,
+                )
+            )
 
     missing_candidates.extend(
         BriefItem(id=item.id, text=item.text, quote="") for item in brief.missing
@@ -161,6 +271,8 @@ def clean_brief(brief: Brief, source: str) -> Brief:
 def fallback_question(text: str, is_unclear: bool) -> str:
     label = text.strip().rstrip(".").lower()
     if is_unclear:
+        if "invalid date or time" in label:
+            return "The date or time mentioned is invalid — what is the correct date and time?"
         if "modern" in label or "design" in label or "style" in label:
             return "What does that design direction mean to you?"
         if "quick" in label or "asap" in label or "soon" in label or "deadline" in label:
