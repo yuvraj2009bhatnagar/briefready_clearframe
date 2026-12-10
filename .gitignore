@@ -28,3 +28,7 @@ Thumbs.db
 # Logs and local artifacts
 *.log
 frontend/tsconfig.tsbuildinfo
+data/
+*.db
+*.db-wal
+*.db-shm

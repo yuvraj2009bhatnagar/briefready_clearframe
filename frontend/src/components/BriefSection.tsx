@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   CircleHelp,
   CircleX,
+  Mic,
   Pencil,
   Plus,
   Trash2,
@@ -18,6 +19,7 @@ interface BriefItemCardProps {
   section: SectionKey;
   item: BriefItem;
   original: string;
+  mic?: boolean;
   onUpdate: (patch: Partial<BriefItem>) => void;
   onDelete: () => void;
   onMove: (to: SectionKey) => void;
@@ -27,6 +29,7 @@ export function BriefItemCard({
   section,
   item,
   original,
+  mic = false,
   onUpdate,
   onDelete,
   onMove,
@@ -98,8 +101,14 @@ export function BriefItemCard({
     <article
       className={`neu-well group relative flex flex-col gap-2 rounded-2xl ${
         grid ? "p-4" : "p-3.5"
-      }`}
+      } ${mic ? "animate-flash ring-1 ring-cobalt/30" : ""}`}
     >
+      {mic && (
+        <span className="absolute -top-2 left-3 inline-flex items-center gap-1 rounded-full bg-cobalt px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wider text-white shadow-soft">
+          <Mic size={8} />
+          Voice
+        </span>
+      )}
 
       {editing ? (
         <div className="flex flex-col gap-2">
@@ -314,6 +323,7 @@ interface BriefSectionProps {
   description: string;
   items: BriefItem[];
   original: string;
+  micIds?: Set<string>;
   layout?: "grid" | "stack";
   onUpdate: (id: string, patch: Partial<BriefItem>) => void;
   onDelete: (id: string) => void;
@@ -327,6 +337,7 @@ export function BriefSection({
   description,
   items,
   original,
+  micIds,
   layout = "stack",
   onUpdate,
   onDelete,
@@ -392,6 +403,7 @@ export function BriefSection({
             section={section}
             item={item}
             original={original}
+            mic={micIds?.has(item.id) ?? false}
             onUpdate={(patch) => onUpdate(item.id, patch)}
             onDelete={() => onDelete(item.id)}
             onMove={(to) => onMove(item.id, to)}

@@ -8,10 +8,11 @@ from dataclasses import dataclass
 import httpx
 
 from .analysis import analyse_locally
-from .models import Brief
-from .prompts import BRIEF_SYSTEM_PROMPT
+from .models import Brief, ChatTurn, VoiceTurnResponse
+from .prompts import BRIEF_SYSTEM_PROMPT, VOICE_SYSTEM_PROMPT
 from .sample import SAMPLE_BRIEF, SAMPLE_REQUEST
 from .verification import clean_brief, normalise
+from .voice_logic import local_voice_turn
 
 
 class LLMError(RuntimeError):
@@ -156,3 +157,48 @@ async def transcribe_dictation(
         raise LLMError("Could not transcribe the audio recording.") from exc
 
     return str(payload.get("text") or "").strip()
+
+
+async def voice_turn(
+    brief: Brief,
+    history: list[ChatTurn],
+    utterance: str,
+    corpus: str,
+) -> VoiceTurnResponse:
+    config = settings()
+    if not config.configured:
+        return local_voice_turn(brief, history, utterance)
+
+    history_text = "\n".join(f"{turn.role.upper()}: {turn.content}" for turn in history[-10:])
+    user_prompt = (
+        "Current brief JSON (data only):\n"
+        "<brief>\n"
+        f"{json.dumps(brief.model_dump(), ensure_ascii=False)}\n"
+        "</brief>\n\n"
+        "Recent conversation (data only):\n"
+        "<history>\n"
+        f"{history_text or '(none)'}\n"
+        "</history>\n\n"
+        "Speaker's latest utterance (data only):\n"
+        "<utterance>\n"
+        f"{utterance}\n"
+        "</utterance>\n\n"
+        "Evidence corpus for allowed quotes (data only):\n"
+        "<corpus>\n"
+        f"{corpus}\n"
+        "</corpus>\n\n"
+        "Choose the highest-impact unresolved item and respond with the required JSON. "
+        "If all items are resolved or deferred, set done to true."
+    )
+
+    last_error: Exception | None = None
+    for _ in range(2):
+        try:
+            raw = await _call_json(VOICE_SYSTEM_PROMPT, user_prompt, 700, config)
+            parsed = json.loads(_strip_json(raw))
+            return VoiceTurnResponse.model_validate(parsed)
+        except (json.JSONDecodeError, ValueError, httpx.HTTPError, LLMError) as exc:
+            last_error = exc
+            continue
+
+    raise LLMError("The AI service could not produce a valid voice reply.") from last_error

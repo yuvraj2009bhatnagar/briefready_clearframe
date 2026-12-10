@@ -1,11 +1,27 @@
-import { ClipboardList, Copy, Moon, RotateCcw, Sun } from "lucide-react";
+import {
+  ClipboardList,
+  Copy,
+  History,
+  LogOut,
+  Mic,
+  Moon,
+  RotateCcw,
+  Sun,
+  User as UserIcon,
+} from "lucide-react";
+import type { User } from "../types";
 import { Logo } from "./Logo";
 
 interface NavBarProps {
-  mode: "input" | "result" | "loading";
+  mode: "auth" | "input" | "result" | "loading" | "history" | "account";
   theme: "light" | "dark";
+  user: User | null;
   onToggleTheme: () => void;
   onHome: () => void;
+  onHistory?: () => void;
+  onAccount?: () => void;
+  onLogout?: () => void;
+  onTalk?: () => void;
   onCopyQuestions?: () => void;
   onCopyBrief?: () => void;
   onNewRequest?: () => void;
@@ -14,8 +30,13 @@ interface NavBarProps {
 export function NavBar({
   mode,
   theme,
+  user,
   onToggleTheme,
   onHome,
+  onHistory,
+  onAccount,
+  onLogout,
+  onTalk,
   onCopyQuestions,
   onCopyBrief,
   onNewRequest,
@@ -28,7 +49,7 @@ export function NavBar({
       >
         <Logo onClick={onHome} />
 
-        <div className="flex items-center gap-1.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2.5">
           <button
             type="button"
             onClick={onToggleTheme}
@@ -38,15 +59,6 @@ export function NavBar({
           >
             {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
           </button>
-
-          {mode === "input" && (
-            <a
-              href="#how-it-works"
-              className="rounded-full px-2.5 py-1.5 text-xs font-semibold text-ink-soft transition hover:bg-white/50 hover:text-ink dark:hover:bg-white/10 sm:px-3"
-            >
-              How it works
-            </a>
-          )}
 
           {mode === "loading" && (
             <span className="rounded-full border border-cobalt/20 bg-cobalt-50 px-3 py-1.5 text-[11px] font-semibold text-cobalt-700">
@@ -69,6 +81,15 @@ export function NavBar({
               )}
               <button
                 type="button"
+                onClick={onTalk}
+                className="clay-cobalt inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-2 text-xs font-semibold text-white transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt sm:px-4 sm:text-sm"
+              >
+                <Mic size={15} aria-hidden="true" />
+                <span className="hidden md:inline">Talk to Voice AI</span>
+                <span className="md:hidden">Talk</span>
+              </button>
+              <button
+                type="button"
                 onClick={onCopyQuestions}
                 className="glass-surface hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold text-ink transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt lg:inline-flex"
               >
@@ -83,6 +104,46 @@ export function NavBar({
                 <Copy size={15} aria-hidden="true" />
                 <span className="hidden sm:inline">Copy brief</span>
                 <span className="sm:hidden">Copy</span>
+              </button>
+            </>
+          )}
+
+          {user && (
+            <>
+              <button
+                type="button"
+                onClick={onHistory}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                  mode === "history"
+                    ? "clay-pill-cobalt text-cobalt-700"
+                    : "text-ink-soft hover:bg-white/50 hover:text-ink dark:hover:bg-white/10"
+                }`}
+                title="Saved briefs"
+              >
+                <History size={14} aria-hidden="true" />
+                <span className="hidden sm:inline">History</span>
+              </button>
+              <button
+                type="button"
+                onClick={onAccount}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${
+                  mode === "account"
+                    ? "clay-pill-cobalt text-cobalt-700"
+                    : "neu-well text-ink-soft hover:text-ink"
+                }`}
+                title={user.email}
+              >
+                <UserIcon size={14} aria-hidden="true" />
+                <span className="hidden max-w-[100px] truncate md:inline">{user.name}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onLogout}
+                className="icon-button !h-9 !w-9 text-ink-faint hover:!text-crimson"
+                aria-label="Sign out"
+                title="Sign out"
+              >
+                <LogOut size={15} />
               </button>
             </>
           )}

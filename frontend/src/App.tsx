@@ -1,52 +1,92 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Brief, BriefItem, SectionKey, ToastState } from "./types";
+import type {
+  Brief,
+  BriefItem,
+  SectionKey,
+  ToastState,
+  User,
+  VoicePatch,
+  VoiceStatus,
+} from "./types";
+import { AccountScreen } from "./components/AccountScreen";
 import { AmbientBackground } from "./components/AmbientBackground";
+import { AuthScreen } from "./components/AuthScreen";
 import { CopyFallback } from "./components/CopyFallback";
 import { EmptyResult } from "./components/EmptyResult";
 import { ErrorState } from "./components/ErrorState";
+import { HistoryScreen } from "./components/HistoryScreen";
 import { InputScreen } from "./components/InputScreen";
 import { LoadingState } from "./components/LoadingState";
 import { NavBar } from "./components/NavBar";
 import { ResultScreen } from "./components/ResultScreen";
 import { Toast } from "./components/Toast";
-import { SAMPLE_BRIEF, SAMPLE_REQUEST } from "./data/sample";
-import { ApiError, generateBrief } from "./lib/api";
+import { VoiceModal } from "./components/VoiceModal";
+import { SAMPLE_REQUEST } from "./data/sample";
+import {
+  ApiError,
+  generateBrief,
+  getHistoryItem,
+  getSession,
+  logout,
+  updateHistoryItem,
+} from "./lib/api";
+import { loadVoiceCapabilities } from "./hooks/useSpeech";
 import {
   addItem,
+  applyVoicePatches,
   deleteItem,
+  ensureQuestions,
   formatBrief,
   formatQuestions,
   moveItem,
-  normalise,
   tidyBrief,
   toggleDeliverable,
   updateItem,
 } from "./lib/brief";
 import { copyText, legacyCopy } from "./lib/clipboard";
 
-type Screen = "input" | "loading" | "result" | "error";
+type Screen = "input" | "loading" | "result" | "error" | "history" | "account";
 type Theme = "light" | "dark";
-
-function cloneSample(): Brief {
-  return JSON.parse(JSON.stringify(SAMPLE_BRIEF)) as Brief;
-}
 
 function initialTheme(): Theme {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
 }
 
 export default function App() {
+  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState<User | null>(null);
+  const [pendingVerifyToken, setPendingVerifyToken] = useState<string | null>(null);
+
   const [screen, setScreen] = useState<Screen>("input");
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [input, setInput] = useState("");
   const [brief, setBrief] = useState<Brief | null>(null);
+  const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null);
   const [original, setOriginal] = useState("");
   const [error, setError] = useState("");
   const [toast, setToast] = useState<ToastState | null>(null);
   const [fallbackText, setFallbackText] = useState<string | null>(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("ready");
+  const [voiceSessionKey, setVoiceSessionKey] = useState(0);
+  const [micIds, setMicIds] = useState<Set<string>>(new Set());
+  const [voiceUndo, setVoiceUndo] = useState<Brief | null>(null);
 
   const requestSeq = useRef(0);
   const toastSeq = useRef(0);
+  const syncTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    void getSession()
+      .then((session) => {
+        setUser(session.user);
+        if (session.authenticated) {
+          void loadVoiceCapabilities(true);
+        }
+      })
+      .catch(() => setUser(null))
+      .finally(() => setAuthLoading(false));
+  }, []);
 
   const notify = useCallback(
     (message: string, actionLabel?: string, action?: () => void) => {
@@ -58,7 +98,7 @@ export default function App() {
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [screen]);
+  }, [screen, user]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -71,6 +111,39 @@ export default function App() {
     setTheme((value) => (value === "light" ? "dark" : "light"));
   }, []);
 
+  // Persist edits on the active saved brief automatically.
+  const syncHistory = useCallback((historyId: string | null, nextBrief: Brief) => {
+    if (!historyId) return;
+    if (syncTimer.current) window.clearTimeout(syncTimer.current);
+    syncTimer.current = window.setTimeout(() => {
+      void updateHistoryItem(historyId, { brief: nextBrief }).catch(() => undefined);
+    }, 450);
+  }, []);
+
+  const handleAuthenticated = useCallback(
+    (nextUser: User, devVerifyToken?: string) => {
+      setUser(nextUser);
+      setPendingVerifyToken(devVerifyToken ?? null);
+      setScreen("input");
+      void loadVoiceCapabilities(true);
+      notify(`Welcome, ${nextUser.name}!`);
+    },
+    [notify],
+  );
+
+  const handleLogout = useCallback(async () => {
+    await logout().catch(() => undefined);
+    setUser(null);
+    setPendingVerifyToken(null);
+    setBrief(null);
+    setActiveHistoryId(null);
+    setInput("");
+    setOriginal("");
+    setVoiceOpen(false);
+    setScreen("input");
+    notify("Signed out.");
+  }, [notify]);
+
   const generate = useCallback(async () => {
     const text = input.trim();
     if (!text) return;
@@ -79,19 +152,26 @@ export default function App() {
     setOriginal(text);
     setError("");
     setScreen("loading");
+    setVoiceOpen(false);
+    setMicIds(new Set());
+    setVoiceUndo(null);
+    setActiveHistoryId(null);
 
     try {
       const result = await generateBrief(text);
       if (sequence !== requestSeq.current) return;
-      setBrief(tidyBrief(result));
+      const { history_id, ...briefPayload } = result;
+      setBrief(tidyBrief(briefPayload));
+      setActiveHistoryId(history_id ?? null);
       setScreen("result");
+      setVoiceSessionKey((value) => value + 1);
+      setVoiceStatus("ready");
     } catch (caught) {
       if (sequence !== requestSeq.current) return;
-      const isSample = normalise(text) === normalise(SAMPLE_REQUEST);
-      if (isSample) {
-        setBrief(cloneSample());
-        setScreen("result");
-        notify("The live service is unavailable, so the stored sample brief was loaded.");
+      if (caught instanceof ApiError && caught.status === 401) {
+        setUser(null);
+        setScreen("input");
+        notify("Your session expired. Please sign in again.");
         return;
       }
       const message =
@@ -103,19 +183,41 @@ export default function App() {
     }
   }, [input, notify]);
 
-  const resetToInput = useCallback(
-    (clear = false) => {
-      requestSeq.current += 1;
-      setError("");
-      setScreen("input");
-      if (clear) {
-        setBrief(null);
-        setInput("");
-        setOriginal("");
+  const openSavedBrief = useCallback(
+    async (id: string) => {
+      try {
+        const saved = await getHistoryItem(id);
+        setOriginal(saved.original_text);
+        setInput(saved.original_text);
+        setBrief(tidyBrief(saved.brief));
+        setActiveHistoryId(saved.id);
+        setMicIds(new Set());
+        setVoiceUndo(null);
+        setVoiceSessionKey((value) => value + 1);
+        setVoiceStatus("ready");
+        setScreen("result");
+      } catch (caught) {
+        notify(caught instanceof ApiError ? caught.message : "Could not open saved brief.");
       }
     },
-    [],
+    [notify],
   );
+
+  const resetToInput = useCallback((clear = false) => {
+    requestSeq.current += 1;
+    setVoiceOpen(false);
+    setVoiceStatus("ready");
+    setError("");
+    setScreen("input");
+    if (clear) {
+      setBrief(null);
+      setActiveHistoryId(null);
+      setInput("");
+      setOriginal("");
+      setMicIds(new Set());
+      setVoiceUndo(null);
+    }
+  }, []);
 
   const loadSample = useCallback(() => {
     setInput(SAMPLE_REQUEST);
@@ -150,11 +252,21 @@ export default function App() {
   }, [brief, copy]);
 
   const updateOverview = (value: string) => {
-    setBrief((current) => (current ? { ...current, overview: value } : current));
+    setBrief((current) => {
+      if (!current) return current;
+      const next = { ...current, overview: value };
+      syncHistory(activeHistoryId, next);
+      return next;
+    });
   };
 
   const updateBriefItem = (section: SectionKey, id: string, patch: Partial<BriefItem>) => {
-    setBrief((current) => (current ? updateItem(current, section, id, patch) : current));
+    setBrief((current) => {
+      if (!current) return current;
+      const next = updateItem(current, section, id, patch);
+      syncHistory(activeHistoryId, next);
+      return next;
+    });
   };
 
   const removeBriefItem = (section: SectionKey, id: string) => {
@@ -162,7 +274,16 @@ export default function App() {
     const previous = brief;
     const next = deleteItem(brief, section, id);
     setBrief(next);
-    notify("Item deleted.", "Undo", () => setBrief(previous));
+    syncHistory(activeHistoryId, next);
+    setMicIds((current) => {
+      const updated = new Set(current);
+      updated.delete(id);
+      return updated;
+    });
+    notify("Item deleted.", "Undo", () => {
+      setBrief(previous);
+      syncHistory(activeHistoryId, previous);
+    });
   };
 
   const moveBriefItem = (section: SectionKey, id: string, to: SectionKey) => {
@@ -170,7 +291,11 @@ export default function App() {
     const previous = brief;
     const next = moveItem(brief, section, id, to);
     setBrief(next);
-    notify(`Item moved to ${to[0].toUpperCase()}${to.slice(1)}.`, "Undo", () => setBrief(previous));
+    syncHistory(activeHistoryId, next);
+    notify(`Item moved to ${to[0].toUpperCase()}${to.slice(1)}.`, "Undo", () => {
+      setBrief(previous);
+      syncHistory(activeHistoryId, previous);
+    });
   };
 
   const addBriefItem = (section: SectionKey, text: string, quote: string) => {
@@ -178,87 +303,202 @@ export default function App() {
     const previous = brief;
     const next = addItem(brief, section, text, quote);
     setBrief(next);
-    notify(`Item added to ${section[0].toUpperCase()}${section.slice(1)}.`, "Undo", () => setBrief(previous));
+    syncHistory(activeHistoryId, next);
+    notify(`Item added to ${section[0].toUpperCase()}${section.slice(1)}.`, "Undo", () => {
+      setBrief(previous);
+      syncHistory(activeHistoryId, previous);
+    });
   };
 
   const toggleItem = (id: string) => {
-    setBrief((current) => (current ? toggleDeliverable(current, id) : current));
+    setBrief((current) => {
+      if (!current) return current;
+      const next = toggleDeliverable(current, id);
+      syncHistory(activeHistoryId, next);
+      return next;
+    });
   };
 
   const updateQuestion = (id: string, text: string) => {
-    setBrief((current) =>
-      current
-        ? {
-            ...current,
-            questions: current.questions.map((question) =>
-              question.id === id ? { ...question, text } : question,
-            ),
-          }
-        : current,
-    );
+    setBrief((current) => {
+      if (!current) return current;
+      const next = {
+        ...current,
+        questions: current.questions.map((question) =>
+          question.id === id ? { ...question, text } : question,
+        ),
+      };
+      syncHistory(activeHistoryId, next);
+      return next;
+    });
+  };
+
+  const applyPatches = (patches: VoicePatch[]) => {
+    if (!brief) return;
+    const next = applyVoicePatches(brief, patches, original);
+    setVoiceUndo(brief);
+    setBrief(next);
+    syncHistory(activeHistoryId, next);
+    setMicIds((current) => {
+      const updated = new Set(current);
+      patches.forEach((patch) => updated.add(patch.item_id));
+      return updated;
+    });
+  };
+
+  const undoVoice = () => {
+    if (!voiceUndo) return;
+    setBrief(voiceUndo);
+    syncHistory(activeHistoryId, voiceUndo);
+    setVoiceUndo(null);
+    setMicIds(new Set());
+  };
+
+  const endVoiceSession = () => {
+    setBrief((current) => {
+      if (!current) return current;
+      const next = ensureQuestions(current);
+      syncHistory(activeHistoryId, next);
+      return next;
+    });
+  };
+
+  const openVoice = () => {
+    if (!brief) return;
+    setVoiceOpen(true);
   };
 
   const hasBriefItems = brief
     ? brief.confirmed.length + brief.unclear.length + brief.missing.length > 0
     : false;
 
+  const navMode = !user
+    ? "auth"
+    : screen === "result" || screen === "error"
+      ? "result"
+      : screen;
+
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen flex flex-col">
       <AmbientBackground quiet={screen === "loading"} />
       <NavBar
-        mode={screen === "result" || screen === "error" ? "result" : screen === "loading" ? "loading" : "input"}
+        mode={navMode}
         theme={theme}
+        user={user}
         onToggleTheme={toggleTheme}
-        onHome={() => resetToInput(false)}
+        onHome={() => (user ? resetToInput(false) : undefined)}
+        onHistory={() => setScreen("history")}
+        onAccount={() => setScreen("account")}
+        onLogout={() => void handleLogout()}
+        onTalk={openVoice}
         onCopyQuestions={copyQuestions}
         onCopyBrief={copyBrief}
         onNewRequest={screen === "result" ? () => resetToInput(true) : undefined}
       />
 
-      {screen === "input" && (
-        <InputScreen
-          value={input}
-          onChange={setInput}
-          onGenerate={() => void generate()}
-          onLoadSample={loadSample}
-          error={error || null}
-        />
-      )}
+      {authLoading ? (
+        <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 items-center justify-center px-4">
+          <div className="glass-surface w-full rounded-3xl p-6 text-center">
+            <div className="skeleton mx-auto h-5 w-36" />
+            <div className="skeleton mt-4 h-10 w-full" />
+            <div className="skeleton mt-3 h-10 w-full" />
+          </div>
+        </main>
+      ) : !user ? (
+        <AuthScreen onAuthenticated={handleAuthenticated} />
+      ) : (
+        <>
+          {screen === "input" && (
+            <InputScreen
+              value={input}
+              onChange={setInput}
+              onGenerate={() => void generate()}
+              onLoadSample={loadSample}
+              error={error || null}
+            />
+          )}
 
-      {screen === "loading" && <LoadingState original={original} />}
+          {screen === "loading" && <LoadingState original={original} />}
 
-      {screen === "error" && (
-        <ErrorState
-          message={error}
-          original={input}
-          onRetry={() => void generate()}
-          onEdit={() => resetToInput(false)}
-          onLoadSample={loadSample}
-        />
-      )}
+          {screen === "error" && (
+            <ErrorState
+              message={error}
+              original={input}
+              onRetry={() => void generate()}
+              onEdit={() => resetToInput(false)}
+              onLoadSample={loadSample}
+            />
+          )}
 
-      {screen === "result" && brief && hasBriefItems && (
-        <ResultScreen
-          brief={brief}
-          original={original}
-          onOverviewChange={updateOverview}
-          onUpdateItem={updateBriefItem}
-          onDeleteItem={removeBriefItem}
-          onMoveItem={moveBriefItem}
-          onAddItem={addBriefItem}
-          onToggleDeliverable={toggleItem}
-          onUpdateQuestion={updateQuestion}
-          onCopyQuestions={copyQuestions}
-        />
-      )}
+          {screen === "history" && (
+            <HistoryScreen
+              onOpenBrief={(id) => void openSavedBrief(id)}
+              onNewBrief={() => resetToInput(true)}
+              onNotice={(msg) => notify(msg)}
+            />
+          )}
 
-      {screen === "result" && brief && !hasBriefItems && (
-        <EmptyResult
-          overview={brief.overview}
-          original={original}
-          onLoadSample={loadSample}
-          onEdit={() => resetToInput(false)}
-        />
+          {screen === "account" && (
+            <AccountScreen
+              user={user}
+              pendingVerifyToken={pendingVerifyToken}
+              onUserUpdate={setUser}
+              onDeleted={() => {
+                setUser(null);
+                setBrief(null);
+                setActiveHistoryId(null);
+                setScreen("input");
+                notify("Your account and all saved data have been permanently deleted.");
+              }}
+              onNotice={(msg) => notify(msg)}
+            />
+          )}
+
+          {screen === "result" && brief && hasBriefItems && (
+            <ResultScreen
+              brief={brief}
+              original={original}
+              micIds={micIds}
+              voiceStatus={voiceStatus}
+              canUndo={Boolean(voiceUndo)}
+              onOverviewChange={updateOverview}
+              onUpdateItem={updateBriefItem}
+              onDeleteItem={removeBriefItem}
+              onMoveItem={moveBriefItem}
+              onAddItem={addBriefItem}
+              onToggleDeliverable={toggleItem}
+              onUpdateQuestion={updateQuestion}
+              onCopyQuestions={copyQuestions}
+              onTalk={openVoice}
+              onTranscript={openVoice}
+              onUndo={undoVoice}
+            />
+          )}
+
+          {screen === "result" && brief && !hasBriefItems && (
+            <EmptyResult
+              overview={brief.overview}
+              original={original}
+              onLoadSample={loadSample}
+              onEdit={() => resetToInput(false)}
+            />
+          )}
+
+          {brief && (
+            <VoiceModal
+              key={voiceSessionKey}
+              open={voiceOpen}
+              brief={brief}
+              canUndo={Boolean(voiceUndo)}
+              onClose={() => setVoiceOpen(false)}
+              onApplyPatches={applyPatches}
+              onUndo={undoVoice}
+              onEndSession={endVoiceSession}
+              onStatusChange={setVoiceStatus}
+              onNotice={notify}
+            />
+          )}
+        </>
       )}
 
       <CopyFallback text={fallbackText ?? ""} open={Boolean(fallbackText)} onClose={() => setFallbackText(null)} />

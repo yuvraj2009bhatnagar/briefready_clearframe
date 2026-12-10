@@ -4,6 +4,7 @@ import type {
   Deliverable,
   Question,
   SectionKey,
+  VoicePatch,
 } from "../types";
 
 export const VAGUE_WORDS = [
@@ -265,6 +266,75 @@ export function toggleDeliverable(brief: Brief, id: string): Brief {
       item.id === id ? { ...item, done: !item.done } : item,
     ),
   };
+}
+
+export function applyVoicePatches(
+  brief: Brief,
+  patches: VoicePatch[],
+  original: string,
+): Brief {
+  let next: Brief = {
+    ...brief,
+    confirmed: [...brief.confirmed],
+    unclear: [...brief.unclear],
+    missing: [...brief.missing],
+    questions: [...brief.questions],
+  };
+
+  for (const patch of patches) {
+    if (patch.op === "add") {
+      const target: SectionKey = quoteIsVerified(patch.quote, original) ? "confirmed" : "missing";
+      next = addItem(next, target, patch.text, patch.quote);
+      continue;
+    }
+
+    const currentSection: SectionKey | null = next.confirmed.some((item) => item.id === patch.item_id)
+      ? "confirmed"
+      : next.unclear.some((item) => item.id === patch.item_id)
+        ? "unclear"
+        : next.missing.some((item) => item.id === patch.item_id)
+          ? "missing"
+          : null;
+    if (!currentSection) continue;
+    const item = next[currentSection].find((candidate) => candidate.id === patch.item_id);
+    if (!item) continue;
+
+    if (patch.op === "resolve") {
+      next = {
+        ...next,
+        confirmed: [
+          ...next.confirmed.filter((candidate) => candidate.id !== patch.item_id),
+          { ...item, text: patch.text, quote: patch.quote },
+        ],
+        unclear: next.unclear.filter((candidate) => candidate.id !== patch.item_id),
+        missing: next.missing.filter((candidate) => candidate.id !== patch.item_id),
+        questions: next.questions.filter((question) => question.about !== patch.item_id),
+      };
+    } else if (patch.op === "refine") {
+      next = {
+        ...next,
+        confirmed: next.confirmed.filter((candidate) => candidate.id !== patch.item_id),
+        unclear: [
+          ...next.unclear.filter((candidate) => candidate.id !== patch.item_id),
+          { ...item, text: patch.text, quote: patch.quote },
+        ],
+        missing: next.missing.filter((candidate) => candidate.id !== patch.item_id),
+      };
+    } else if (patch.op === "defer") {
+      const deferredText = /deferred/i.test(patch.text) ? patch.text : `${patch.text} — Deferred`;
+      next = {
+        ...next,
+        [currentSection]: next[currentSection].map((candidate) =>
+          candidate.id === patch.item_id
+            ? { ...candidate, text: deferredText, quote: patch.quote }
+            : candidate,
+        ),
+      } as Brief;
+      next.questions = next.questions.filter((question) => question.about !== patch.item_id);
+    }
+  }
+
+  return tidyBrief(next);
 }
 
 export function formatQuestions(brief: Brief): string {

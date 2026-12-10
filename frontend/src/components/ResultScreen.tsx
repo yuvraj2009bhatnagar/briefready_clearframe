@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import type { Brief, BriefItem, SectionKey } from "../types";
+import type { Brief, BriefItem, SectionKey, VoiceStatus } from "../types";
 import { useGsapReveal } from "../hooks/useGsapReveal";
 import { BriefSection } from "./BriefSection";
 import { Deliverables } from "./Deliverables";
@@ -7,10 +7,14 @@ import { OriginalRequest } from "./OriginalRequest";
 import { OverviewCard } from "./OverviewCard";
 import { Questions } from "./Questions";
 import { ScoreSnapshot } from "./ScoreSnapshot";
+import { VoicePanel } from "./VoicePanel";
 
 interface ResultScreenProps {
   brief: Brief;
   original: string;
+  micIds: Set<string>;
+  voiceStatus: VoiceStatus;
+  canUndo: boolean;
   onOverviewChange: (value: string) => void;
   onUpdateItem: (section: SectionKey, id: string, patch: Partial<BriefItem>) => void;
   onDeleteItem: (section: SectionKey, id: string) => void;
@@ -19,11 +23,17 @@ interface ResultScreenProps {
   onToggleDeliverable: (id: string) => void;
   onUpdateQuestion: (id: string, text: string) => void;
   onCopyQuestions: () => void;
+  onTalk: () => void;
+  onTranscript: () => void;
+  onUndo: () => void;
 }
 
 export function ResultScreen({
   brief,
   original,
+  micIds,
+  voiceStatus,
+  canUndo,
   onOverviewChange,
   onUpdateItem,
   onDeleteItem,
@@ -32,6 +42,9 @@ export function ResultScreen({
   onToggleDeliverable,
   onUpdateQuestion,
   onCopyQuestions,
+  onTalk,
+  onTranscript,
+  onUndo,
 }: ResultScreenProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   useGsapReveal(rootRef, []);
@@ -59,6 +72,7 @@ export function ResultScreen({
               description="Stated clearly and specifically, with the client's exact words."
               items={brief.confirmed}
               original={original}
+              micIds={micIds}
               layout="grid"
               onUpdate={(id, patch) => onUpdateItem("confirmed", id, patch)}
               onDelete={(id) => onDeleteItem("confirmed", id)}
@@ -74,6 +88,7 @@ export function ResultScreen({
               description="Mentioned, but still depends on taste, timing, or scope."
               items={brief.unclear}
               original={original}
+              micIds={micIds}
               onUpdate={(id, patch) => onUpdateItem("unclear", id, patch)}
               onDelete={(id) => onDeleteItem("unclear", id)}
               onMove={(id, to) => onMoveItem("unclear", id, to)}
@@ -85,6 +100,7 @@ export function ResultScreen({
               description="A decision this project needs that the client never mentioned."
               items={brief.missing}
               original={original}
+              micIds={micIds}
               onUpdate={(id, patch) => onUpdateItem("missing", id, patch)}
               onDelete={(id) => onDeleteItem("missing", id)}
               onMove={(id, to) => onMoveItem("missing", id, to)}
@@ -114,6 +130,7 @@ export function ResultScreen({
               ),
             ]}
             original={original}
+            micIds={micIds}
             layout="stack"
             onUpdate={() => {}}
             onDelete={() => {}}
@@ -124,6 +141,14 @@ export function ResultScreen({
 
         <aside data-gsap="card" className="flex flex-col gap-6 lg:sticky lg:top-24 lg:col-span-4">
           <OriginalRequest original={original} brief={brief} />
+          <VoicePanel
+            brief={brief}
+            status={voiceStatus}
+            canUndo={canUndo}
+            onOpen={onTalk}
+            onTranscript={onTranscript}
+            onUndo={onUndo}
+          />
         </aside>
       </div>
     </main>

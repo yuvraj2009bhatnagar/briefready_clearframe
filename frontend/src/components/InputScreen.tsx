@@ -38,6 +38,7 @@ export function InputScreen({
   useGsapReveal(rootRef, []);
 
   const dictation = useSpeechRecognition({
+    continuous: true,
     onFinal: (transcript) => {
       const prefix = value.trim() ? `${value.trim()} ` : "";
       onChange(`${prefix}${transcript}`);
