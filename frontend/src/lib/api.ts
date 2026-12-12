@@ -19,7 +19,7 @@ export class ApiError extends Error {
 
 let csrfToken: string | null = null;
 
-export function setCsrfToken(token: string | null): void {
+function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
@@ -70,7 +70,7 @@ async function requestJson<T>(
 
 // ---- Auth & Account ----
 
-export interface SessionResponse {
+interface SessionResponse {
   authenticated: boolean;
   user: User | null;
   csrf_token: string | null;
@@ -172,6 +172,24 @@ export async function changePassword(
 export async function deleteAccount(password: string): Promise<void> {
   await requestJson<{ ok: boolean }>("/api/auth/delete-account", "POST", { password });
   setCsrfToken(null);
+}
+
+export async function getGithubAuthUrl(): Promise<string> {
+  const data = await requestJson<{ url: string }>("/api/auth/github/url", "GET");
+  return data.url;
+}
+
+export async function exchangeOAuthTokens(
+  accessToken: string,
+  refreshToken = "",
+): Promise<{ user: User; csrf_token: string }> {
+  const data = await requestJson<{ user: User; csrf_token: string }>(
+    "/api/auth/oauth/exchange",
+    "POST",
+    { access_token: accessToken, refresh_token: refreshToken },
+  );
+  setCsrfToken(data.csrf_token);
+  return data;
 }
 
 // ---- History ----
@@ -319,7 +337,7 @@ export async function transcribeAudio(blob: Blob, language?: string): Promise<st
   if (!response.ok) {
     const fallback =
       response.status === 503
-        ? "Gnani voice is not configured. Type your answer instead."
+        ? "Voice transcription is not configured. Type your answer instead."
         : response.status === 413
           ? "That recording was too long. Keep answers under 30 seconds."
           : "I couldn't transcribe that. Try again or type your answer.";
@@ -345,7 +363,7 @@ export async function synthesizeSpeech(text: string, language?: string): Promise
 
   if (!response.ok) {
     throw new ApiError(
-      await errorDetail(response, "The Gnani voice service is unavailable."),
+      await errorDetail(response, "The voice service is unavailable right now."),
       response.status,
     );
   }

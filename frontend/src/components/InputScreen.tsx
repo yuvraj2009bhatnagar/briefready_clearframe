@@ -12,7 +12,6 @@ import {
 } from "lucide-react";
 import { useSpeechRecognition } from "../hooks/useSpeech";
 import { useGsapReveal } from "../hooks/useGsapReveal";
-import { SAMPLE_REQUEST } from "../data/sample";
 
 const MAX_CHARS = 3000;
 

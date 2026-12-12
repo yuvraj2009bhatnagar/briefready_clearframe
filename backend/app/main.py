@@ -37,10 +37,13 @@ from .auth import (
     verify_password,
 )
 from .db import get_db, init_db
+from .pdf_export import build_brief_pdf
 from .supabase_client import (
     sb_delete_brief,
     sb_delete_user,
     sb_get_brief,
+    sb_get_user,
+    sb_github_oauth_url,
     sb_insert_brief,
     sb_list_briefs,
     sb_login,
@@ -60,6 +63,8 @@ from .models import (
     ForgotPasswordRequest,
     GenerateRequest,
     LoginRequest,
+    OAuthExchangeRequest,
+    PdfExportRequest,
     ResetPasswordRequest,
     SaveBriefRequest,
     SignupRequest,
@@ -151,6 +156,17 @@ def client_key(request: Request, scope: str) -> str:
     forwarded = request.headers.get("x-forwarded-for", "")
     host = forwarded.split(",")[0].strip() if forwarded else (request.client.host if request.client else "unknown")
     return f"{scope}:{host}"
+
+
+def rate_limit_response(request: Request, scope: str, limit: int, message: str) -> JSONResponse | None:
+    allowed, retry_after = limiter.allow(client_key(request, scope), limit=limit)
+    if allowed:
+        return None
+    return JSONResponse(
+        status_code=429,
+        content={"detail": message},
+        headers={"Retry-After": str(retry_after)},
+    )
 
 
 @app.middleware("http")
@@ -350,13 +366,9 @@ async def auth_me(request: Request, response: Response):
 
 @app.post("/api/auth/signup", status_code=201)
 async def auth_signup(payload: SignupRequest, request: Request):
-    allowed, retry_after = limiter.allow(client_key(request, "signup"), limit=5)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many signup attempts. Please wait a minute and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "signup", 5, "Too many signup attempts. Please wait a minute and try again.")
+    if limited:
+        return limited
 
     if supabase_config().configured:
         origin = str(request.base_url).rstrip("/")
@@ -428,13 +440,9 @@ async def auth_signup(payload: SignupRequest, request: Request):
 
 @app.post("/api/auth/login")
 async def auth_login(payload: LoginRequest, request: Request):
-    allowed, retry_after = limiter.allow(client_key(request, "login"), limit=8)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many login attempts. Wait a minute and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "login", 8, "Too many login attempts. Wait a minute and try again.")
+    if limited:
+        return limited
 
     if supabase_config().configured:
         sb_res = await sb_login(payload.email, payload.password)
@@ -480,6 +488,47 @@ async def auth_login(payload: LoginRequest, request: Request):
     return response
 
 
+@app.get("/api/auth/github/url")
+async def auth_github_url(request: Request):
+    if not supabase_config().configured:
+        raise HTTPException(status_code=503, detail="GitHub Sign-In requires Supabase configuration.")
+    origin = str(request.base_url).rstrip("/")
+    return {"url": sb_github_oauth_url(origin)}
+
+
+@app.post("/api/auth/oauth/exchange")
+async def auth_oauth_exchange(payload: OAuthExchangeRequest, request: Request):
+    if not supabase_config().configured:
+        raise HTTPException(status_code=503, detail="OAuth exchange requires Supabase configuration.")
+    sb_user = await sb_get_user(payload.access_token)
+    if not sb_user:
+        raise HTTPException(status_code=401, detail="Google sign-in session is invalid or expired.")
+
+    meta = sb_user.get("user_metadata") or {}
+    email = str(sb_user.get("email") or "")
+    name = str(meta.get("full_name") or meta.get("name") or email.split("@")[0] or "User")
+    user_obj = {
+        "id": str(sb_user["id"]),
+        "email": email,
+        "name": name,
+        "email_verified": bool(sb_user.get("email_confirmed_at") or True),
+        "created_at": str(sb_user.get("created_at") or iso_now()),
+    }
+    csrf_token = secrets.token_urlsafe(24)
+    response = SafeJSONResponse(
+        status_code=200,
+        content={"user": user_obj, "csrf_token": csrf_token},
+    )
+    set_supabase_cookies(
+        response,
+        payload.access_token,
+        payload.refresh_token or "",
+        csrf_token,
+        request,
+    )
+    return response
+
+
 @app.post("/api/auth/logout")
 async def auth_logout(request: Request, user: AuthenticatedUser = Depends(require_user)):
     if supabase_config().configured and user.access_token:
@@ -493,13 +542,9 @@ async def auth_logout(request: Request, user: AuthenticatedUser = Depends(requir
 
 @app.post("/api/auth/forgot-password")
 async def auth_forgot_password(payload: ForgotPasswordRequest, request: Request):
-    allowed, retry_after = limiter.allow(client_key(request, "forgot"), limit=4)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many reset requests. Please wait a minute and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "forgot", 4, "Too many reset requests. Please wait a minute and try again.")
+    if limited:
+        return limited
 
     if supabase_config().configured:
         origin = str(request.base_url).rstrip("/")
@@ -526,13 +571,9 @@ async def auth_forgot_password(payload: ForgotPasswordRequest, request: Request)
 
 @app.post("/api/auth/reset-password")
 async def auth_reset_password(payload: ResetPasswordRequest, request: Request):
-    allowed, retry_after = limiter.allow(client_key(request, "reset"), limit=5)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many password reset attempts. Wait a minute and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "reset", 5, "Too many password reset attempts. Wait a minute and try again.")
+    if limited:
+        return limited
 
     if supabase_config().configured:
         await sb_update_user(payload.token, {"password": payload.new_password})
@@ -555,13 +596,9 @@ async def auth_reset_password(payload: ResetPasswordRequest, request: Request):
 
 @app.post("/api/auth/verify-email")
 async def auth_verify_email(payload: VerifyEmailRequest, request: Request):
-    allowed, retry_after = limiter.allow(client_key(request, "verify"), limit=10)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many verification attempts. Wait a minute and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "verify", 10, "Too many verification attempts. Wait a minute and try again.")
+    if limited:
+        return limited
 
     user_id = consume_auth_token(payload.token, "verify_email")
     if not user_id:
@@ -577,13 +614,9 @@ async def auth_verify_email(payload: VerifyEmailRequest, request: Request):
 
 @app.post("/api/auth/resend-verification")
 async def auth_resend_verification(request: Request, user: AuthenticatedUser = Depends(require_user)):
-    allowed, retry_after = limiter.allow(client_key(request, "resend"), limit=4)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Please wait a minute before requesting another verification token."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "resend", 4, "Please wait a minute before requesting another verification token.")
+    if limited:
+        return limited
 
     if supabase_config().configured:
         origin = str(request.base_url).rstrip("/")
@@ -879,19 +912,37 @@ async def delete_history_item(brief_id: str, user: AuthenticatedUser = Depends(r
     return {"ok": True}
 
 
+@app.post("/api/export/pdf")
+async def export_pdf(
+    payload: PdfExportRequest,
+    request: Request,
+    user: AuthenticatedUser = Depends(require_user),
+):
+    limited = rate_limit_response(request, "pdf", 20, "Too many PDF exports in a minute. Please wait a moment.")
+    if limited:
+        return limited
+
+    title = _derive_title(payload.brief, payload.original_text, payload.title)
+    pdf_bytes = build_brief_pdf(payload.brief, payload.original_text, title)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": 'attachment; filename="BriefReady-Project-Brief.pdf"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
 @app.post("/api/generate")
 async def generate(
     payload: GenerateRequest,
     request: Request,
     user: AuthenticatedUser = Depends(require_user),
 ):
-    allowed, retry_after = limiter.allow(client_key(request, "generate"), limit=8)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many briefs in a minute. Give it a moment and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "generate", 8, "Too many briefs in a minute. Give it a moment and try again.")
+    if limited:
+        return limited
 
     text = payload.text.strip()
     if not text:
@@ -912,13 +963,9 @@ async def dictate(
     audio: UploadFile = File(...),
     user: AuthenticatedUser = Depends(require_user),
 ):
-    allowed, retry_after = limiter.allow(client_key(request, "dictate"), limit=20)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many dictation requests. Give it a moment and try again."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "dictate", 20, "Too many dictation requests. Give it a moment and try again.")
+    if limited:
+        return limited
 
     data = await audio.read()
     await audio.close()
@@ -940,13 +987,9 @@ async def voice(
     request: Request,
     user: AuthenticatedUser = Depends(require_user),
 ):
-    allowed, retry_after = limiter.allow(client_key(request, "voice"), limit=45)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "That is a lot of turns in one minute. Pause for a moment, then continue."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "voice", 45, "That is a lot of turns in one minute. Pause for a moment, then continue.")
+    if limited:
+        return limited
 
     corpus = build_corpus(payload.brief, payload.history, payload.utterance)
     result = await voice_turn(payload.brief, payload.history, payload.utterance, corpus)
@@ -994,13 +1037,9 @@ async def voice_stt(
     language: str | None = Form(default=None),
     user: AuthenticatedUser = Depends(require_user),
 ):
-    allowed, retry_after = limiter.allow(client_key(request, "stt"), limit=45)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many recordings in a minute. Pause for a moment, then continue."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "stt", 45, "Too many recordings in a minute. Pause for a moment, then continue.")
+    if limited:
+        return limited
 
     if not gnani_settings().configured:
         return JSONResponse(
@@ -1037,13 +1076,9 @@ async def voice_tts(
     request: Request,
     user: AuthenticatedUser = Depends(require_user),
 ):
-    allowed, retry_after = limiter.allow(client_key(request, "tts"), limit=60)
-    if not allowed:
-        return JSONResponse(
-            status_code=429,
-            content={"detail": "Too many speak requests in a minute. Pause for a moment, then continue."},
-            headers={"Retry-After": str(retry_after)},
-        )
+    limited = rate_limit_response(request, "tts", 60, "Too many speak requests in a minute. Pause for a moment, then continue.")
+    if limited:
+        return limited
 
     if not gnani_settings().configured:
         return JSONResponse(

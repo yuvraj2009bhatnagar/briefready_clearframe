@@ -25,7 +25,7 @@ interface BriefItemCardProps {
   onMove: (to: SectionKey) => void;
 }
 
-export function BriefItemCard({
+function BriefItemCard({
   section,
   item,
   original,

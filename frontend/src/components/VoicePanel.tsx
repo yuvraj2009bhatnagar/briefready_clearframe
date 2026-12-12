@@ -53,7 +53,7 @@ export function VoicePanel({
             onClick={onTranscript}
             className="rounded text-xs font-semibold text-cobalt transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt"
           >
-            Transcript
+            Got the answers? Talk to fill in
           </button>
         </div>
         <span

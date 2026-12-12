@@ -126,6 +126,11 @@ async def generate_brief(text: str) -> Brief:
             parsed = json.loads(_strip_json(raw))
             brief = Brief.model_validate(parsed)
             return clean_brief(brief, text)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (429, 503):
+                return analyse_locally(text)
+            last_error = exc
+            continue
         except (json.JSONDecodeError, ValueError, httpx.HTTPError, LLMError) as exc:
             last_error = exc
             continue
@@ -197,6 +202,11 @@ async def voice_turn(
             raw = await _call_json(VOICE_SYSTEM_PROMPT, user_prompt, 700, config)
             parsed = json.loads(_strip_json(raw))
             return VoiceTurnResponse.model_validate(parsed)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code in (429, 503):
+                return local_voice_turn(brief, history, utterance)
+            last_error = exc
+            continue
         except (json.JSONDecodeError, ValueError, httpx.HTTPError, LLMError) as exc:
             last_error = exc
             continue

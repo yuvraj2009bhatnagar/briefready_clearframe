@@ -19,6 +19,8 @@ create index if not exists idx_briefs_user_updated
 
 alter table public.briefs enable row level security;
 
+grant select, insert, update, delete on public.briefs to authenticated, service_role;
+
 drop policy if exists "Users can view their own briefs" on public.briefs;
 create policy "Users can view their own briefs"
   on public.briefs for select

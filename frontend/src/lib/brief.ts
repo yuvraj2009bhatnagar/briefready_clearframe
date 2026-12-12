@@ -7,7 +7,7 @@ import type {
   VoicePatch,
 } from "../types";
 
-export const VAGUE_WORDS = [
+const VAGUE_WORDS = [
   "modern",
   "simple",
   "quickly",
@@ -40,12 +40,6 @@ export const VAGUE_WORDS = [
   "world-class",
 ];
 
-export const SECTION_LABELS: Record<SectionKey, string> = {
-  confirmed: "Confirmed",
-  unclear: "Unclear",
-  missing: "Missing",
-};
-
 export function normalise(value: string): string {
   return (value || "").replace(/\s+/g, " ").trim().toLowerCase();
 }
@@ -53,6 +47,73 @@ export function normalise(value: string): string {
 export function quoteIsVerified(quote: string, source: string): boolean {
   const clean = normalise(quote);
   return Boolean(clean) && normalise(source).includes(clean);
+}
+
+const DEADLINE_RESPONSIBILITY_PATTERN =
+  /deadline|date|finish|launch|by |responsib|who|owner|approver|decision maker|supply/i;
+
+export function isDeadlineOrResponsibility(text: string, quote = ""): boolean {
+  return DEADLINE_RESPONSIBILITY_PATTERN.test(`${text} ${quote}`);
+}
+
+const DATE_SIGNAL_RE =
+  /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\b\d{4}-\d{2}-\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b/i;
+const DEADLINE_HINT_RE =
+  /\b(?:by|before|due|deadline|launch|finish|deliver|go live|date|timeline)\b/i;
+const VAGUE_TIMELINE_RE =
+  /\b(?:as soon as possible|asap|quickly|quick|soon|fast)\b/i;
+const TIMELINE_CONTEXT_RE =
+  /\b(?:timeline|deadline|date|launch|finish|deliver|schedule|turnaround|when|by)\b/i;
+const CONCRETE_BUDGET_RE =
+  /\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s?(?:usd|dollars?|inr|rupees?|eur|euros?|gbp|pounds?)\b/i;
+const VAGUE_BUDGET_RE =
+  /\b(?:affordable|cheap|budget[- ]friendly|low[- ]cost|inexpensive)\b/i;
+const BUDGET_CONTEXT_RE = /\b(?:budget|price|pricing|cost|spend)\b/i;
+const MISSING_DEADLINE_RE = /\b(?:deadline|timeline|launch date|delivery date)\b/i;
+const MISSING_BUDGET_RE = /\bbudget\b/i;
+
+function isVagueTimeline(item: BriefItem): boolean {
+  const combined = `${item.text} ${item.quote}`;
+  return VAGUE_TIMELINE_RE.test(combined) && TIMELINE_CONTEXT_RE.test(combined);
+}
+
+function isVagueBudget(item: BriefItem): boolean {
+  const combined = `${item.text} ${item.quote}`;
+  return VAGUE_BUDGET_RE.test(combined) && BUDGET_CONTEXT_RE.test(combined);
+}
+
+/**
+ * Once a concrete deadline or budget is Confirmed, the matching vague
+ * Unclear/Missing entries no longer make sense. Drop them so the brief never
+ * asks for a date it already has.
+ */
+function resolveAnsweredCategories(brief: Brief): Brief {
+  let next = brief;
+
+  const hasDeadline = brief.confirmed.some((item) => {
+    const combined = `${item.text} ${item.quote}`;
+    return DATE_SIGNAL_RE.test(combined) && DEADLINE_HINT_RE.test(combined);
+  });
+  if (hasDeadline) {
+    next = {
+      ...next,
+      unclear: next.unclear.filter((item) => !isVagueTimeline(item)),
+      missing: next.missing.filter((item) => !MISSING_DEADLINE_RE.test(item.text)),
+    };
+  }
+
+  const hasBudget = brief.confirmed.some((item) =>
+    CONCRETE_BUDGET_RE.test(`${item.text} ${item.quote}`),
+  );
+  if (hasBudget) {
+    next = {
+      ...next,
+      unclear: next.unclear.filter((item) => !isVagueBudget(item)),
+      missing: next.missing.filter((item) => !MISSING_BUDGET_RE.test(item.text)),
+    };
+  }
+
+  return next;
 }
 
 export function counts(brief: Brief): Record<SectionKey, number> {
@@ -63,13 +124,7 @@ export function counts(brief: Brief): Record<SectionKey, number> {
   };
 }
 
-export function clarityScore(brief: Brief): number {
-  const total = brief.confirmed.length + brief.unclear.length + brief.missing.length;
-  if (!total) return 0;
-  return Math.round((brief.confirmed.length / total) * 100);
-}
-
-export function nextId(prefix: "c" | "u" | "m" | "d" | "q", brief: Brief): string {
+function nextId(prefix: "c" | "u" | "m" | "d" | "q", brief: Brief): string {
   const ids =
     prefix === "c"
       ? brief.confirmed.map((item) => item.id)
@@ -173,7 +228,7 @@ function addMissingDeliverables(brief: Brief): Brief {
 }
 
 export function tidyBrief(brief: Brief): Brief {
-  const cleaned = ensureQuestions(brief);
+  const cleaned = ensureQuestions(resolveAnsweredCategories(brief));
   const verifiedDeliverables = cleaned.deliverables.filter((item) =>
     traceableToConfirmed(item.text, cleaned.confirmed),
   );
@@ -268,6 +323,74 @@ export function toggleDeliverable(brief: Brief, id: string): Brief {
   };
 }
 
+function cleanPhrase(text: string): string {
+  return text.replace(/\s+/g, " ").trim().replace(/[.;,\s]+$/, "");
+}
+
+/**
+ * Build a clear, structured overview from the current brief so that details
+ * added during a voice session are reflected in the Project brief summary.
+ * Uses only what is already recorded in the brief — nothing is invented.
+ */
+function composeOverview(brief: Brief): string {
+  const deadlinePattern =
+    /\b(deadline|launch|finish|deliver|go live|timeline|january|february|march|april|may|june|july|august|september|october|november|december|week|month|\d{4})\b/i;
+  const budgetPattern = /\b(budget|cost|price|\$|usd|dollars?|inr|rupees?|eur|euros?|gbp|pounds?)\b/i;
+
+  const isDeadline = (item: BriefItem) => deadlinePattern.test(`${item.text} ${item.quote}`);
+  const isBudget = (item: BriefItem) => budgetPattern.test(`${item.text} ${item.quote}`);
+  const deadlineValue = (item: BriefItem) => cleanPhrase(item.quote || item.text);
+  const budgetValue = (item: BriefItem) => {
+    const source = cleanPhrase(item.quote || item.text);
+    if (!item.quote) return source;
+    return (
+      source
+        .replace(/^budget(?:\s+(?:of|is|was|around|about|roughly|approx\.?))?\s*/i, "")
+        .trim() || source
+    );
+  };
+
+  const deadlineItems = brief.confirmed.filter((item) => isDeadline(item) && !isBudget(item));
+  const budgetItems = brief.confirmed.filter(isBudget);
+  const scopeItems = brief.confirmed.filter((item) => !isDeadline(item) && !isBudget(item));
+  const openItems = [...brief.unclear, ...brief.missing].filter(
+    (item) => !/deferred/i.test(item.text),
+  );
+
+  const sentences: string[] = [];
+
+  if (scopeItems.length) {
+    const scope = scopeItems.slice(0, 4).map((item) => cleanPhrase(item.text)).filter(Boolean);
+    if (scope.length) sentences.push(`Scope: ${scope.join(", ")}.`);
+  }
+  if (deadlineItems.length) {
+    const timeline = deadlineItems.slice(0, 2).map(deadlineValue).filter(Boolean);
+    if (timeline.length) sentences.push(`Timeline: ${timeline.join(", ")}.`);
+  }
+  if (budgetItems.length) {
+    const budget = budgetItems.slice(0, 2).map(budgetValue).filter(Boolean);
+    if (budget.length) {
+      const text = budget.join(", ");
+      sentences.push(/^budget\b/i.test(text) ? `${text}.` : `Budget: ${text}.`);
+    }
+  }
+  if (openItems.length) {
+    const open = openItems.slice(0, 4).map((item) => cleanPhrase(item.text)).filter(Boolean);
+    if (open.length) {
+      sentences.push(
+        `${openItems.length} decision${openItems.length === 1 ? "" : "s"} still open: ${open.join(", ")}.`,
+      );
+    }
+  } else if (sentences.length) {
+    sentences.push("No open decisions remain.");
+  }
+
+  if (!sentences.length) return brief.overview;
+
+  const composed = sentences.join(" ");
+  return composed.length > 300 ? `${composed.slice(0, 297).trimEnd()}…` : composed;
+}
+
 export function applyVoicePatches(
   brief: Brief,
   patches: VoicePatch[],
@@ -334,7 +457,8 @@ export function applyVoicePatches(
     }
   }
 
-  return tidyBrief(next);
+  const tidied = tidyBrief(next);
+  return { ...tidied, overview: composeOverview(tidied) };
 }
 
 export function formatQuestions(brief: Brief): string {
@@ -372,10 +496,7 @@ export function formatBrief(brief: Brief, original: string): string {
     ...brief.confirmed,
     ...brief.missing,
   ].filter(
-    (item) =>
-      /deadline|date|finish|launch|by |responsib|who|owner|approver|decision maker|supply/i.test(
-        item.text + " " + item.quote
-      )
+    (item) => isDeadlineOrResponsibility(item.text, item.quote)
   );
 
   lines.push("## Deadline & Responsibilities");
@@ -407,7 +528,7 @@ export function formatBrief(brief: Brief, original: string): string {
   return lines.join("\n");
 }
 
-export interface HighlightSegment {
+interface HighlightSegment {
   text: string;
   kind: "plain" | "quote" | "vague";
 }

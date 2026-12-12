@@ -8,7 +8,7 @@ import {
 } from "../lib/api";
 import { recordingToWav } from "../lib/audio";
 
-export interface VoiceCapabilityState extends VoiceCapabilities {
+interface VoiceCapabilityState extends VoiceCapabilities {
   loading: boolean;
 }
 
@@ -694,6 +694,7 @@ export function useSpeechSynthesis({
         setSpeaking(true);
         timer = window.setTimeout(complete, Math.min(30000, 4000 + clean.length * 120));
         void (async () => {
+          let stage: "synth" | "play" = "synth";
           try {
             const blob = await synthesizeSpeech(clean, lang);
             if (requestId !== requestRef.current || done) return;
@@ -704,12 +705,18 @@ export function useSpeechSynthesis({
             audioRef.current = audio;
             audio.onended = complete;
             audio.onerror = () => {
+              console.warn("[BriefReady TTS] Gnani audio error -> browser fallback", {
+                code: audio.error?.code ?? null,
+                message: audio.error?.message ?? null,
+              });
               if (requestId !== requestRef.current || done) return;
               releaseAudio();
               browserSpeak(clean, complete);
             };
+            stage = "play";
             await audio.play();
-          } catch {
+          } catch (error) {
+            console.warn(`[BriefReady TTS] Gnani ${stage} failed -> browser fallback`, error);
             if (requestId !== requestRef.current || done) return;
             browserSpeak(clean, complete);
           }

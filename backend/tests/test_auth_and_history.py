@@ -127,3 +127,41 @@ def test_persistent_history_and_cross_account_idor_isolation(temp_db):
     del_res = alice.post("/api/auth/delete-account", json={"password": "Password123!"})
     assert del_res.status_code == 200
     assert alice.get("/api/history").status_code == 401
+
+
+def test_pdf_export_requires_auth_and_generates_valid_pdf(temp_db):
+    unauth = TestClient(app)
+    brief = unauth.get("/api/health")
+    assert brief.status_code == 200
+
+    alice = TestClient(app)
+    alice_data = _signup(alice, "Alice", "pdf@example.com", "Password123!")
+    alice.headers.update({"X-CSRF-Token": alice_data["csrf_token"]})
+
+    gen = alice.post("/api/generate", json={"text": SAMPLE_REQUEST}).json()
+    assert unauth.post("/api/export/pdf", json={"original_text": SAMPLE_REQUEST, "brief": gen}).status_code == 401
+
+    pdf_res = alice.post(
+        "/api/export/pdf",
+        json={
+            "original_text": "<script>alert(1)</script> " + SAMPLE_REQUEST,
+            "brief": gen,
+            "title": "Bakery Website & Online Ordering",
+        },
+    )
+    assert pdf_res.status_code == 200
+    assert pdf_res.headers["content-type"] == "application/pdf"
+    assert pdf_res.content.startswith(b"%PDF-")
+    assert len(pdf_res.content) > 1500
+
+
+def test_github_oauth_url_generation(temp_db, monkeypatch):
+    client = TestClient(app)
+    assert client.get("/api/auth/github/url").status_code == 503
+
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+    res = client.get("/api/auth/github/url")
+    assert res.status_code == 200
+    assert "provider=github" in res.json()["url"]
+    assert "https://example.supabase.co/auth/v1/authorize" in res.json()["url"]

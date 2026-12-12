@@ -46,7 +46,7 @@ export function OverviewCard({ value, onChange }: OverviewCardProps) {
       />
       <p className="text-[11px] font-medium text-muted">
         <span className="sm:hidden">Tap any item to edit inline · </span>
-        This overview is written from the request and stays editable.
+        This summary updates as details are confirmed and stays editable.
       </p>
     </article>
   );

@@ -4,7 +4,14 @@ import re
 from dataclasses import dataclass
 
 from .models import Brief, BriefItem, Deliverable, Question
-from .verification import clean_brief, normalise, quote_is_verified, truncate
+from .verification import (
+    BUDGET_PATTERN,
+    DEADLINE_PATTERN,
+    clean_brief,
+    normalise,
+    quote_is_verified,
+    truncate,
+)
 
 
 PROJECT_NOUNS = (
@@ -115,23 +122,6 @@ NUMBER_WORDS = {
 COUNT_PATTERN = re.compile(
     r"\b(\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+"
     r"(pages?|screens?|products?|items?|languages?|locations?|services?|sections?)\b",
-    re.I,
-)
-
-DEADLINE_PATTERN = re.compile(
-    r"\b(by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
-    r"the end of (?:the )?(?:week|month)|next\s+(?:week|month)|"
-    r"\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december)|"
-    r"(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{1,2})|"
-    r"(?:january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}|"
-    r"\b\d{4}-\d{2}-\d{2}\b|"
-    r"\b(?:launch|finish|deliver|go live)\s+(?:on|by)\s+[^.!?\n]{2,40})\b",
-    re.I,
-)
-
-BUDGET_PATTERN = re.compile(
-    r"(\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s?(?:usd|dollars?|inr|rupees?|eur|euros?|gbp|pounds?)\b|"
-    r"\bbudget\s+(?:of|is|around|about)?\s?[^.!?\n]{1,30})",
     re.I,
 )
 

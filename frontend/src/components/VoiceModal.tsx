@@ -151,9 +151,6 @@ export function VoiceModal({
   );
   finishRef.current = finishSession;
 
-  const micEnabledRefStable = useRef(micEnabled);
-  micEnabledRefStable.current = micEnabled;
-
   const handleTranscript = useCallback(
     (text: string) => {
       if (!openRef.current || ended.current) return;
@@ -219,7 +216,7 @@ export function VoiceModal({
               finishRef.current("That covers the main gaps.");
               return;
             }
-            if (micEnabledRefStable.current) {
+            if (micEnabledRef.current) {
               setStatus("listening");
               recognition.start();
             } else {
@@ -296,8 +293,8 @@ export function VoiceModal({
     startedAt.current = Date.now();
     const question = nextQuestion(brief);
     const greeting = question
-      ? `Hi. Let's close the biggest gaps first. ${question.text}`
-      : "Hi. Every important item is already resolved or deferred. You can review the brief, or tell me what changed.";
+      ? `Hi, I'm BriefReady's AI assistant. Let's fill in the biggest gaps together. ${question.text}`
+      : "Hi, I'm BriefReady's AI assistant. Every important item is already resolved or deferred — you can review the brief or tell me what changed.";
     setMessages([{ role: "assistant", content: greeting }]);
     setStatus("speaking");
     speech.speak(greeting, () => {
@@ -453,7 +450,6 @@ export function VoiceModal({
                 Voice AI Conversation
               </h2>
               <p className="mt-0.5 text-[11px] text-muted">
-                {voice.stt || voice.tts ? "Gnani AI voice · " : ""}
                 One question at a time · talk naturally to fill your brief
               </p>
             </div>
@@ -468,7 +464,7 @@ export function VoiceModal({
             </span>
             <span className="neu-well mr-1 hidden items-center gap-1 rounded-full px-2 py-1 text-[10px] text-ink-faint sm:flex">
               <AudioLines size={10} />
-              {voice.stt || voice.tts ? "Gnani" : "Browser"}
+              {voice.stt || voice.tts ? "HD Voice" : "Browser"}
             </span>
             {canUndo && (
               <button
@@ -745,7 +741,7 @@ export function VoiceModal({
                     </button>
                     <span className="ml-auto hidden items-center gap-1 text-[9px] text-ink-faint sm:flex">
                       <ShieldCheck size={10} />
-                      {voice.stt ? "Gnani processes audio · not stored" : "No audio or transcript stored"}
+                      Audio processed transiently · not stored
                     </span>
                   </div>
                 </>
@@ -859,8 +855,8 @@ export function VoiceModal({
                 </ul>
                 <p className="mt-2 border-t border-ink/5 pt-2 text-[9px] leading-relaxed text-ink-faint">
                   {voice.stt || voice.tts
-                    ? "Speech: Gnani Prisma / Timbre. Audio is processed transiently and never stored."
-                    : "Browser speech is used when Gnani voice is not configured."}
+                    ? "Voice audio is processed transiently and never stored."
+                    : "Browser speech is used when server voice is not configured."}
                 </p>
               </div>
             </div>

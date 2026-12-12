@@ -36,6 +36,56 @@ _TIME_RE = re.compile(
     re.I,
 )
 
+_MONTH_PATTERN = (
+    r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+    r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?"
+)
+
+DEADLINE_PATTERN = re.compile(
+    r"\b(?:by\s+(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+    r"the end of (?:the )?(?:week|month)|next\s+(?:week|month)|"
+    rf"\d{{1,2}}(?:st|nd|rd|th)?\s+(?:{_MONTH_PATTERN})|"
+    rf"(?:{_MONTH_PATTERN})\s+\d{{1,2}})|"
+    rf"(?:{_MONTH_PATTERN})\s+\d{{4}}|"
+    r"\d{4}-\d{2}-\d{2}|"
+    r"(?:launch|finish|deliver|go live)\s+(?:on|by)\s+[^.!?\n]{2,40})\b",
+    re.I,
+)
+
+BUDGET_PATTERN = re.compile(
+    r"(\$\s?\d[\d,]*(?:\.\d+)?|\b\d[\d,]*\s?(?:usd|dollars?|inr|rupees?|eur|euros?|gbp|pounds?)\b|"
+    r"\bbudget\s+(?:of|is|around|about)?\s?[^.!?\n]{1,30})",
+    re.I,
+)
+
+_CONCRETE_BUDGET_PATTERN = re.compile(
+    r"\$\s?\d[\d,]*(?:\.\d+)?|"
+    r"\b\d[\d,]*\s?(?:usd|dollars?|inr|rupees?|eur|euros?|gbp|pounds?)\b",
+    re.I,
+)
+
+_VAGUE_TIMELINE_RE = re.compile(
+    r"\b(?:as soon as possible|asap|quickly|quick|soon|fast)\b",
+    re.I,
+)
+_TIMELINE_CONTEXT_RE = re.compile(
+    r"\b(?:timeline|deadline|date|launch|finish|deliver|schedule|turnaround|when|by)\b",
+    re.I,
+)
+_VAGUE_BUDGET_RE = re.compile(
+    r"\b(?:affordable|cheap|budget[- ]friendly|low[- ]cost|inexpensive)\b",
+    re.I,
+)
+_BUDGET_CONTEXT_RE = re.compile(
+    r"\b(?:budget|price|pricing|cost|spend)\b",
+    re.I,
+)
+_MISSING_DEADLINE_RE = re.compile(
+    r"\b(?:deadline|timeline|launch date|delivery date)\b",
+    re.I,
+)
+_MISSING_BUDGET_RE = re.compile(r"\bbudget\b", re.I)
+
 
 def _is_valid_date(year: int, month: int, day: int) -> bool:
     try:
@@ -119,6 +169,22 @@ def _dedupe(items: Iterable[BriefItem]) -> list[BriefItem]:
     return result
 
 
+def _is_vague_timeline(item: BriefItem) -> bool:
+    combined = f"{item.text} {item.quote}"
+    return bool(
+        _VAGUE_TIMELINE_RE.search(combined)
+        and _TIMELINE_CONTEXT_RE.search(combined)
+    )
+
+
+def _is_vague_budget(item: BriefItem) -> bool:
+    combined = f"{item.text} {item.quote}"
+    return bool(
+        _VAGUE_BUDGET_RE.search(combined)
+        and _BUDGET_CONTEXT_RE.search(combined)
+    )
+
+
 def _traceable_to_confirmed(text: str, confirmed: list[BriefItem]) -> bool:
     """Require at least one meaningful token from a Confirmed item."""
     stop = {
@@ -192,6 +258,31 @@ def clean_brief(brief: Brief, source: str) -> Brief:
     unclear_candidates = _dedupe(unclear_candidates)
     missing_candidates = _dedupe(missing_candidates)
 
+    # A concrete deadline or budget in Confirmed makes the matching vague
+    # timeline/budget items and their redundant Missing entries obsolete.
+    if any(
+        DEADLINE_PATTERN.search(f"{item.text} {item.quote}")
+        for item in confirmed_candidates
+    ):
+        unclear_candidates = [
+            item for item in unclear_candidates if not _is_vague_timeline(item)
+        ]
+        missing_candidates = [
+            item for item in missing_candidates
+            if not _MISSING_DEADLINE_RE.search(item.text)
+        ]
+    if any(
+        _CONCRETE_BUDGET_PATTERN.search(f"{item.text} {item.quote}")
+        for item in confirmed_candidates
+    ):
+        unclear_candidates = [
+            item for item in unclear_candidates if not _is_vague_budget(item)
+        ]
+        missing_candidates = [
+            item for item in missing_candidates
+            if not _MISSING_BUDGET_RE.search(item.text)
+        ]
+
     confirmed: list[BriefItem] = []
     unclear: list[BriefItem] = []
     missing: list[BriefItem] = []
@@ -230,8 +321,8 @@ def clean_brief(brief: Brief, source: str) -> Brief:
     valid_targets = {item.id for item in unclear} | {item.id for item in missing}
     questions_by_target: dict[str, Question] = {}
     for question in brief.questions:
-        target = id_map.get(question.about, question.about)
-        if target not in valid_targets or not normalise(question.text):
+        target = id_map.get(question.about)
+        if target is None or target not in valid_targets or not normalise(question.text):
             continue
         questions_by_target.setdefault(
             target,

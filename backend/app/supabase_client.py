@@ -69,6 +69,14 @@ def _extract_error(response: httpx.Response, fallback: str) -> str:
     return fallback
 
 
+def sb_github_oauth_url(redirect_to: str) -> str:
+    cfg = supabase_config()
+    from urllib.parse import urlencode
+
+    query = urlencode({"provider": "github", "redirect_to": redirect_to})
+    return f"{cfg.auth_url}/authorize?{query}"
+
+
 async def sb_signup(name: str, email: str, password: str, redirect_to: str | None = None) -> dict[str, Any]:
     cfg = supabase_config()
     payload: dict[str, Any] = {
@@ -101,6 +109,8 @@ async def sb_login(email: str, password: str) -> dict[str, Any]:
         )
     if res.status_code >= 400:
         msg = _extract_error(res, "Invalid email or password.")
+        if "not confirmed" in msg.lower():
+            msg = "Please confirm your email address first — check your inbox for the verification link."
         raise HTTPException(status_code=401, detail=msg)
     return res.json()
 

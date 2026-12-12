@@ -209,3 +209,14 @@ class UpdateBriefRequest(BaseModel):
     brief: Brief
     voice_history: list[ChatTurn] | None = Field(default=None, max_length=60)
     title: str | None = Field(default=None, max_length=140)
+
+
+class OAuthExchangeRequest(BaseModel):
+    access_token: str = Field(min_length=10, max_length=4000)
+    refresh_token: str = Field(default="", max_length=4000)
+
+
+class PdfExportRequest(BaseModel):
+    original_text: str = Field(min_length=1, max_length=3000)
+    brief: Brief
+    title: str | None = Field(default=None, max_length=140)

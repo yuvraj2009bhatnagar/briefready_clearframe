@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import type { Brief, BriefItem, SectionKey, VoiceStatus } from "../types";
 import { useGsapReveal } from "../hooks/useGsapReveal";
+import { isDeadlineOrResponsibility } from "../lib/brief";
 import { BriefSection } from "./BriefSection";
 import { Deliverables } from "./Deliverables";
 import { OriginalRequest } from "./OriginalRequest";
@@ -119,14 +120,10 @@ export function ResultScreen({
             description="Timing and ownership items surfaced from Confirmed and Missing."
             items={[
               ...brief.confirmed.filter((item) =>
-                /deadline|date|finish|launch|by |responsib|who|owner|approver|decision maker|supply/i.test(
-                  item.text + " " + item.quote
-                )
+                isDeadlineOrResponsibility(item.text, item.quote)
               ),
               ...brief.missing.filter((item) =>
-                /deadline|date|finish|launch|by |responsib|who|owner|approver|decision maker|supply/i.test(
-                  item.text
-                )
+                isDeadlineOrResponsibility(item.text)
               ),
             ]}
             original={original}
