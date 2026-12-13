@@ -56,17 +56,17 @@ export function ResultScreen({
         aria-label="Project overview and scope summary"
         className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-12"
       >
-        <div data-gsap="card" className="lg:col-span-8">
+        <div data-gsap="card" data-tour="overview" className="lg:col-span-8">
           <OverviewCard value={brief.overview} onChange={onOverviewChange} />
         </div>
-        <div data-gsap="card" className="lg:col-span-4">
+        <div data-gsap="card" data-tour="scope" className="lg:col-span-4">
           <ScoreSnapshot brief={brief} />
         </div>
       </section>
 
       <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
         <div className="flex flex-col gap-6 lg:col-span-8">
-          <div data-gsap="card">
+          <div data-gsap="card" data-tour="confirmed">
             <BriefSection
               section="confirmed"
               title="Confirmed Requirements"
@@ -82,7 +82,7 @@ export function ResultScreen({
             />
           </div>
 
-          <div data-gsap="card" className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2">
+          <div data-gsap="card" data-tour="gaps" className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2">
             <BriefSection
               section="unclear"
               title="Unclear / To Be Confirmed"
@@ -109,7 +109,7 @@ export function ResultScreen({
             />
           </div>
 
-          <div data-gsap="card" className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2">
+          <div data-gsap="card" data-tour="actions" className="grid grid-cols-1 items-stretch gap-6 md:grid-cols-2">
             <Deliverables brief={brief} onToggle={onToggleDeliverable} />
             <Questions brief={brief} onUpdate={onUpdateQuestion} onCopy={onCopyQuestions} />
           </div>
@@ -137,7 +137,9 @@ export function ResultScreen({
         </div>
 
         <aside data-gsap="card" className="flex flex-col gap-6 lg:sticky lg:top-24 lg:col-span-4">
-          <OriginalRequest original={original} brief={brief} />
+          <div data-tour="original">
+            <OriginalRequest original={original} brief={brief} />
+          </div>
           <VoicePanel
             brief={brief}
             status={voiceStatus}

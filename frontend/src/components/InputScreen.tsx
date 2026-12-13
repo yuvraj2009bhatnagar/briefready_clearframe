@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useSpeechRecognition } from "../hooks/useSpeech";
 import { useGsapReveal } from "../hooks/useGsapReveal";
+import { DEMO_EMAIL, DEMO_PASSWORD } from "../lib/demo";
 
 const MAX_CHARS = 3000;
 
@@ -21,6 +22,8 @@ interface InputScreenProps {
   onGenerate: () => void;
   onLoadSample: () => void;
   error: string | null;
+  showDemo?: boolean;
+  onSignIn?: () => void;
 }
 
 export function InputScreen({
@@ -29,6 +32,8 @@ export function InputScreen({
   onGenerate,
   onLoadSample,
   error,
+  showDemo = false,
+  onSignIn,
 }: InputScreenProps) {
   const [localError, setLocalError] = useState<string | null>(null);
   const [dictationNotice, setDictationNotice] = useState<string | null>(null);
@@ -90,6 +95,27 @@ export function InputScreen({
           their exact words.
         </p>
       </section>
+
+      {showDemo && onSignIn && (
+        <div
+          data-gsap="card"
+          className="clay-pill-cobalt mx-auto flex w-full max-w-3xl flex-col items-center justify-between gap-3 rounded-2xl px-4 py-3 text-center sm:flex-row sm:text-left"
+        >
+          <p className="text-xs leading-relaxed text-ink-soft">
+            <span className="font-bold text-cobalt-700">Just exploring? Use the demo account:</span>{" "}
+            <span className="font-mono text-[11px]">{DEMO_EMAIL}</span>
+            <span className="mx-1 text-ink-faint">/</span>
+            <span className="font-mono text-[11px]">{DEMO_PASSWORD}</span>
+          </p>
+          <button
+            type="button"
+            onClick={onSignIn}
+            className="clay-cobalt shrink-0 rounded-full px-4 py-2 text-xs font-bold text-white transition-transform hover:-translate-y-px focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt"
+          >
+            Sign in to try it
+          </button>
+        </div>
+      )}
 
       <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div data-gsap="card" className="glass-surface overflow-hidden rounded-3xl">

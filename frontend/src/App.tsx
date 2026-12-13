@@ -22,6 +22,7 @@ import { PdfOptionsDialog, type PdfDetails } from "./components/PdfOptionsDialog
 import { ResultScreen } from "./components/ResultScreen";
 import { Toast } from "./components/Toast";
 import { VoiceModal } from "./components/VoiceModal";
+import { Walkthrough } from "./components/Walkthrough";
 import { SAMPLE_REQUEST } from "./data/sample";
 import {
   ApiError,
@@ -53,9 +54,18 @@ type Screen = "input" | "auth" | "loading" | "result" | "error" | "history" | "a
 type Theme = "light" | "dark";
 
 const PENDING_GENERATE_KEY = "briefready_pending_generate";
+const WALKTHROUGH_KEY = "briefready_brief_tour_seen";
 
 function initialTheme(): Theme {
   return document.documentElement.classList.contains("dark") ? "dark" : "light";
+}
+
+function hasSeenWalkthrough(): boolean {
+  try {
+    return window.localStorage.getItem(WALKTHROUGH_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 export default function App() {
@@ -80,6 +90,7 @@ export default function App() {
   const [voiceUndo, setVoiceUndo] = useState<Brief | null>(null);
   const [pdfDialogOpen, setPdfDialogOpen] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [walkthroughOpen, setWalkthroughOpen] = useState(false);
 
   const requestSeq = useRef(0);
   const toastSeq = useRef(0);
@@ -211,6 +222,23 @@ export default function App() {
     meta?.setAttribute("content", theme === "dark" ? "#070a19" : "#ffcba4");
   }, [theme]);
 
+  // Open the spotlight tour the first time a brief lands on the result screen.
+  useEffect(() => {
+    if (authLoading || screen !== "result" || walkthroughOpen || hasSeenWalkthrough()) return;
+    const hasItems = brief
+      ? brief.confirmed.length + brief.unclear.length + brief.missing.length > 0
+      : false;
+    if (!hasItems) return;
+    const timer = window.setTimeout(() => setWalkthroughOpen(true), 800);
+    return () => window.clearTimeout(timer);
+  }, [authLoading, screen, brief, walkthroughOpen]);
+
+  // If the screen changes while the tour is open, tuck it away without marking
+  // it as seen, so it can still introduce the brief next time.
+  useEffect(() => {
+    if (screen !== "result" && walkthroughOpen) setWalkthroughOpen(false);
+  }, [screen, walkthroughOpen]);
+
   const toggleTheme = useCallback(() => {
     setTheme((value) => (value === "light" ? "dark" : "light"));
   }, []);
@@ -305,6 +333,15 @@ export default function App() {
     setInput(SAMPLE_REQUEST);
     setError("");
     setScreen("input");
+  }, []);
+
+  const closeWalkthrough = useCallback(() => {
+    try {
+      window.localStorage.setItem(WALKTHROUGH_KEY, "1");
+    } catch {
+      // localStorage can be unavailable in private mode; the tour simply reopens.
+    }
+    setWalkthroughOpen(false);
   }, []);
 
   const copy = useCallback(
@@ -545,6 +582,11 @@ export default function App() {
         onCopyQuestions={copyQuestions}
         onCopyBrief={copyBrief}
         onNewRequest={screen === "result" ? () => resetToInput(true) : undefined}
+        onTour={
+          screen === "result" && hasBriefItems
+            ? () => setWalkthroughOpen(true)
+            : undefined
+        }
       />
 
       {authLoading ? (
@@ -573,6 +615,11 @@ export default function App() {
               onGenerate={() => void generate()}
               onLoadSample={loadSample}
               error={error || null}
+              showDemo={!user}
+              onSignIn={() => {
+                setAuthPrompt(null);
+                setScreen("auth");
+              }}
             />
           )}
 
@@ -671,6 +718,7 @@ export default function App() {
         </>
       )}
 
+      <Walkthrough open={walkthroughOpen} onClose={closeWalkthrough} />
       <CopyFallback text={fallbackText ?? ""} open={Boolean(fallbackText)} onClose={() => setFallbackText(null)} />
       <Toast toast={toast} onDismiss={() => setToast(null)} />
     </div>

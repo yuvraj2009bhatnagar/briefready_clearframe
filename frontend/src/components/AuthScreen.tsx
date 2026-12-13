@@ -4,6 +4,7 @@ import { ArrowLeft, ArrowRight, Eye, EyeOff, KeyRound, Lock, Mail, User as UserI
 import type { User } from "../types";
 import { ApiError, forgotPassword, getGithubAuthUrl, login, resetPassword, signup } from "../lib/api";
 import { useGsapReveal } from "../hooks/useGsapReveal";
+import { DEMO_EMAIL, DEMO_PASSWORD } from "../lib/demo";
 
 type AuthMode = "login" | "signup" | "forgot" | "reset";
 
@@ -93,6 +94,23 @@ export function AuthScreen({ promptMessage, onBack, onAuthenticated }: AuthScree
     }
   };
 
+  const handleDemoSignIn = async () => {
+    setMode("login");
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    setError(null);
+    setNotice(null);
+    setLoading(true);
+    try {
+      const res = await login(DEMO_EMAIL, DEMO_PASSWORD);
+      onAuthenticated(res.user);
+    } catch (caught) {
+      setError(caught instanceof ApiError ? caught.message : "Something went wrong. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleGithubSignIn = async () => {
     setError(null);
     setLoading(true);
@@ -160,6 +178,34 @@ export function AuthScreen({ promptMessage, onBack, onAuthenticated }: AuthScree
             >
               Create account
             </button>
+          </div>
+        )}
+
+        {mode === "login" && (
+          <div className="clay-pill-cobalt mb-4 rounded-2xl px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-cobalt-700">
+                  Demo account
+                </p>
+                <p className="mt-1 truncate font-mono text-[11px] leading-relaxed text-ink-soft">
+                  {DEMO_EMAIL}
+                  <span className="mx-1.5 text-ink-faint">·</span>
+                  {DEMO_PASSWORD}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handleDemoSignIn()}
+                className="clay-cobalt shrink-0 rounded-full px-3.5 py-1.5 text-[11px] font-bold text-white transition-transform hover:-translate-y-px disabled:opacity-50"
+              >
+                Use demo
+              </button>
+            </div>
+            <p className="mt-1.5 text-[10px] leading-relaxed text-ink-faint">
+              Jump straight in — no signup needed.
+            </p>
           </div>
         )}
 
