@@ -54,7 +54,11 @@ def test_overlong_request_is_rejected_without_calling_model(authed_client):
     assert "3,000" in response.json()["detail"]
 
 
-def test_non_project_returns_empty_lists(authed_client):
+def test_non_project_returns_empty_lists(authed_client, monkeypatch):
+    # Keep this test deterministic: without an LLM key the endpoint uses the
+    # local analyser instead of calling a live model that can vary or time out.
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
     response = authed_client.post("/api/generate", json={"text": "Roses are red, violets are blue."})
     assert response.status_code == 200
     brief = response.json()
