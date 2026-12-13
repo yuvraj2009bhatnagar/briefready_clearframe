@@ -34,6 +34,7 @@ import {
   updateHistoryItem,
 } from "./lib/api";
 import { loadVoiceCapabilities } from "./hooks/useSpeech";
+import { useBackendWake } from "./hooks/useBackendWake";
 import { buildClientSummary, summaryFilename } from "./utils/buildClientSummary";
 import { printClientSummary } from "./utils/printClientSummary";
 import {
@@ -91,6 +92,7 @@ export default function App() {
   const [pdfDialogOpen, setPdfDialogOpen] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
+  const serverWarming = useBackendWake();
 
   const requestSeq = useRef(0);
   const toastSeq = useRef(0);
@@ -138,9 +140,11 @@ export default function App() {
         return;
       }
       const message =
-        caught instanceof ApiError
-          ? caught.message
-          : "Something went wrong while building the brief. Your text is safe.";
+        caught instanceof ApiError && (caught.status === 0 || caught.status === 504)
+          ? "I couldn't reach the server — it may still be starting up, which can take up to a minute on the first visit. Your text is safe; try again in a moment."
+          : caught instanceof ApiError
+            ? caught.message
+            : "Something went wrong while building the brief. Your text is safe.";
       setError(message);
       setScreen("error");
     }
@@ -623,7 +627,9 @@ export default function App() {
             />
           )}
 
-          {user && screen === "loading" && <LoadingState original={original} />}
+          {user && screen === "loading" && (
+            <LoadingState original={original} warming={serverWarming} />
+          )}
 
           {user && screen === "error" && (
             <ErrorState

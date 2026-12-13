@@ -68,6 +68,25 @@ async function requestJson<T>(
   return payload as T;
 }
 
+/**
+ * Nudge the API awake. Free hosting tiers suspend the backend after a period
+ * without traffic, so the first request of a session can take up to a minute.
+ * Calling this as soon as the page opens hides most of that delay.
+ */
+export async function warmBackend(): Promise<boolean> {
+  try {
+    const response = await fetch("/api/health", {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 // ---- Auth & Account ----
 
 interface SessionResponse {

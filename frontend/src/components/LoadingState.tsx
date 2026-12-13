@@ -1,12 +1,13 @@
 import { useRef } from "react";
-import { Sparkles } from "lucide-react";
+import { Sparkles, TimerReset } from "lucide-react";
 import { useGsapReveal } from "../hooks/useGsapReveal";
 
 interface LoadingStateProps {
   original: string;
+  warming?: boolean;
 }
 
-export function LoadingState({ original }: LoadingStateProps) {
+export function LoadingState({ original, warming = false }: LoadingStateProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   useGsapReveal(rootRef, []);
 
@@ -23,6 +24,12 @@ export function LoadingState({ original }: LoadingStateProps) {
         <p className="mt-2 text-xs leading-relaxed text-muted sm:text-sm">
           Every quote is being checked character by character against the original text.
         </p>
+        {warming && (
+          <p className="clay-pill-amber mx-auto mt-4 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-amber">
+            <TimerReset size={12} className="animate-pulse" aria-hidden="true" />
+            Waking the server — the first request can take up to a minute.
+          </p>
+        )}
       </div>
 
       <div className="mx-auto mt-8 grid max-w-6xl gap-6 lg:grid-cols-12">
