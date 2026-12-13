@@ -1,8 +1,9 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { Brief, BriefItem, SectionKey, VoiceStatus } from "../types";
 import { useGsapReveal } from "../hooks/useGsapReveal";
 import { isDeadlineOrResponsibility } from "../lib/brief";
 import { BriefSection } from "./BriefSection";
+import { CalendarDialog } from "./CalendarDialog";
 import { Deliverables } from "./Deliverables";
 import { OriginalRequest } from "./OriginalRequest";
 import { OverviewCard } from "./OverviewCard";
@@ -49,8 +50,17 @@ export function ResultScreen({
 }: ResultScreenProps) {
   const rootRef = useRef<HTMLElement | null>(null);
   useGsapReveal(rootRef, []);
+  const [calendarItem, setCalendarItem] = useState<BriefItem | null>(null);
+
+  const sectionOf = (id: string): SectionKey | null => {
+    if (brief.confirmed.some((item) => item.id === id)) return "confirmed";
+    if (brief.unclear.some((item) => item.id === id)) return "unclear";
+    if (brief.missing.some((item) => item.id === id)) return "missing";
+    return null;
+  };
 
   return (
+    <>
     <main ref={rootRef} className="relative z-10 mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 py-6 sm:px-8 sm:py-8">
       <section
         aria-label="Project overview and scope summary"
@@ -129,10 +139,20 @@ export function ResultScreen({
             original={original}
             micIds={micIds}
             layout="stack"
-            onUpdate={() => {}}
-            onDelete={() => {}}
-            onMove={() => {}}
-            onAdd={() => {}}
+            onUpdate={(id, patch) => {
+              const source = sectionOf(id);
+              if (source) onUpdateItem(source, id, patch);
+            }}
+            onDelete={(id) => {
+              const source = sectionOf(id);
+              if (source) onDeleteItem(source, id);
+            }}
+            onMove={(id, to) => {
+              const source = sectionOf(id);
+              if (source) onMoveItem(source, id, to);
+            }}
+            onAdd={(text, quote) => onAddItem("missing", text, quote)}
+            onCalendar={(item) => setCalendarItem(item)}
           />
         </div>
 
@@ -151,5 +171,10 @@ export function ResultScreen({
         </aside>
       </div>
     </main>
+
+    {calendarItem && (
+      <CalendarDialog item={calendarItem} onClose={() => setCalendarItem(null)} />
+    )}
+    </>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import {
   AlertTriangle,
+  CalendarPlus,
   Check,
   CheckCircle2,
   CircleHelp,
@@ -23,6 +24,7 @@ interface BriefItemCardProps {
   onUpdate: (patch: Partial<BriefItem>) => void;
   onDelete: () => void;
   onMove: (to: SectionKey) => void;
+  onCalendar?: () => void;
 }
 
 function BriefItemCard({
@@ -33,6 +35,7 @@ function BriefItemCard({
   onUpdate,
   onDelete,
   onMove,
+  onCalendar,
 }: BriefItemCardProps) {
   const [editing, setEditing] = useState(false);
   const [draftText, setDraftText] = useState(item.text);
@@ -206,22 +209,43 @@ function BriefItemCard({
 
           {quoteLine()}
 
-          <div className="mt-auto flex items-center justify-between gap-2 border-t border-ink/5 pt-1.5 opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-            <label className="sr-only" htmlFor={`move-${item.id}`}>
-              Move item to another section
-            </label>
-            <select
-              id={`move-${item.id}`}
-              value={section}
-              onChange={(event) => onMove(event.target.value as SectionKey)}
-              className="rounded-md border-0 bg-transparent py-0.5 pl-0 pr-4 text-[9px] font-bold uppercase tracking-wider text-ink-faint outline-none transition hover:text-ink focus:bg-white/30 focus:text-ink"
-              aria-label={`Move ${item.text} to another section`}
-            >
-              <option value="confirmed">Confirmed</option>
-              <option value="unclear">Unclear</option>
-              <option value="missing">Missing</option>
-            </select>
-            <span className="text-[9px] font-medium text-ink-faint">Reclassify</span>
+          <div
+            className={`mt-auto flex items-center gap-2 border-t border-ink/5 pt-1.5 transition ${
+              onCalendar
+                ? "justify-end opacity-100"
+                : "justify-between opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+            }`}
+          >
+            {onCalendar ? (
+              <button
+                type="button"
+                onClick={onCalendar}
+                className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-1 text-[10px] font-bold uppercase tracking-wider text-cobalt transition hover:bg-cobalt/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt"
+                aria-label={`Add ${item.text} to Google Calendar`}
+                title="Add this deadline to Google Calendar"
+              >
+                <CalendarPlus size={12} aria-hidden="true" />
+                Add to Google Calendar
+              </button>
+            ) : (
+              <>
+                <label className="sr-only" htmlFor={`move-${item.id}`}>
+                  Move item to another section
+                </label>
+                <select
+                  id={`move-${item.id}`}
+                  value={section}
+                  onChange={(event) => onMove(event.target.value as SectionKey)}
+                  className="rounded-md border-0 bg-transparent py-0.5 pl-0 pr-4 text-[9px] font-bold uppercase tracking-wider text-ink-faint outline-none transition hover:text-ink focus:bg-white/30 focus:text-ink"
+                  aria-label={`Move ${item.text} to another section`}
+                >
+                  <option value="confirmed">Confirmed</option>
+                  <option value="unclear">Unclear</option>
+                  <option value="missing">Missing</option>
+                </select>
+                <span className="text-[9px] font-medium text-ink-faint">Reclassify</span>
+              </>
+            )}
           </div>
         </>
       )}
@@ -329,6 +353,7 @@ interface BriefSectionProps {
   onDelete: (id: string) => void;
   onMove: (id: string, to: SectionKey) => void;
   onAdd: (text: string, quote: string) => void;
+  onCalendar?: (item: BriefItem) => void;
 }
 
 export function BriefSection({
@@ -343,6 +368,7 @@ export function BriefSection({
   onDelete,
   onMove,
   onAdd,
+  onCalendar,
 }: BriefSectionProps) {
   const [adding, setAdding] = useState(false);
   const grid = layout === "grid";
@@ -407,6 +433,7 @@ export function BriefSection({
             onUpdate={(patch) => onUpdate(item.id, patch)}
             onDelete={() => onDelete(item.id)}
             onMove={(to) => onMove(item.id, to)}
+            onCalendar={onCalendar ? () => onCalendar(item) : undefined}
           />
         ))}
         {!items.length && (
