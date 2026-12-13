@@ -12,9 +12,98 @@
     <link rel="icon" type="image/png" href="/BriefReady.png" />
     <link rel="apple-touch-icon" href="/BriefReady.png" />
     <title>BriefReady — Client requests, made clear</title>
+    <style>
+      /* Shown before the app bundle loads, so a cold start never looks blank. */
+      html,
+      body {
+        margin: 0;
+        background: #f6f2ee;
+      }
+      .boot-screen {
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .boot-card {
+        width: 100%;
+        max-width: 340px;
+        padding: 32px 24px;
+        text-align: center;
+        border-radius: 28px;
+        border: 1px solid rgba(23, 21, 34, 0.08);
+        background: rgba(255, 255, 255, 0.72);
+        box-shadow: 0 24px 60px -34px rgba(23, 21, 34, 0.45);
+      }
+      .boot-ring {
+        width: 44px;
+        height: 44px;
+        margin: 0 auto;
+        border-radius: 999px;
+        border: 3px solid rgba(43, 78, 255, 0.16);
+        border-top-color: #2b4eff;
+        animation: boot-spin 0.9s linear infinite;
+      }
+      .boot-title {
+        margin: 18px 0 0;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: -0.01em;
+        color: #171522;
+      }
+      .boot-note {
+        margin: 6px 0 0;
+        font-size: 12px;
+        line-height: 1.6;
+        color: #4a465c;
+      }
+      @keyframes boot-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-color-scheme: dark) {
+        html,
+        body {
+          background: #070a19;
+        }
+        .boot-card {
+          border-color: rgba(255, 255, 255, 0.08);
+          background: rgba(255, 255, 255, 0.04);
+          box-shadow: 0 24px 60px -34px rgba(0, 0, 0, 0.8);
+        }
+        .boot-ring {
+          border-color: rgba(123, 150, 255, 0.18);
+          border-top-color: #7b96ff;
+        }
+        .boot-title {
+          color: #f4f6ff;
+        }
+        .boot-note {
+          color: #b8b5cc;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-ring {
+          animation-duration: 2.4s;
+        }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot-screen" role="status" aria-live="polite">
+        <div class="boot-card">
+          <div class="boot-ring" aria-hidden="true"></div>
+          <p class="boot-title">Opening BriefReady</p>
+          <p class="boot-note">
+            Starting the server if it is asleep — the first visit can take up to a minute.
+          </p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

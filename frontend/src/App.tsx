@@ -20,6 +20,7 @@ import { LoadingState } from "./components/LoadingState";
 import { NavBar } from "./components/NavBar";
 import { PdfOptionsDialog, type PdfDetails } from "./components/PdfOptionsDialog";
 import { ResultScreen } from "./components/ResultScreen";
+import { ScreenLoader } from "./components/ScreenLoader";
 import { Toast } from "./components/Toast";
 import { VoiceModal } from "./components/VoiceModal";
 import { Walkthrough } from "./components/Walkthrough";
@@ -594,13 +595,7 @@ export default function App() {
       />
 
       {authLoading ? (
-        <main className="relative z-10 mx-auto flex w-full max-w-md flex-1 items-center justify-center px-4">
-          <div className="glass-surface w-full rounded-3xl p-6 text-center">
-            <div className="skeleton mx-auto h-5 w-36" />
-            <div className="skeleton mt-4 h-10 w-full" />
-            <div className="skeleton mt-3 h-10 w-full" />
-          </div>
-        </main>
+        <ScreenLoader warming={serverWarming} />
       ) : screen === "auth" && !user ? (
         <AuthScreen
           promptMessage={authPrompt}
